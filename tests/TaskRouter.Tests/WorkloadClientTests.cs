@@ -275,7 +275,7 @@ public class WorkloadClientTests
             .GetWorkloadAsync(Viewer);
 
         Assert.AreEqual("user-departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName,
-            "A name is cosmetic: a failed lookup degrades to the id rather than failing the view.");
+            "An actor the directory cannot name shows their raw id.");
     }
 
     [TestMethod]
