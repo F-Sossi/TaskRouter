@@ -1,4 +1,3 @@
-@implements IDisposable
 
 @inject IWorkflowInboxClient Client
 @inject NavigationManager Nav
@@ -184,6 +183,7 @@
     /// OnParametersSetAsync again while the first load is still awaiting; two concurrent
     /// loads against an EF DbContext throw, because it permits one operation at a time.
     /// </summary>
+    // Deliberately not disposed: nothing unmanaged, and disposing mid-load makes Release throw.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     protected override async Task OnParametersSetAsync()
@@ -207,7 +207,7 @@
 
     /// <summary>Re-polls. Public so a host can refresh after something elsewhere on the
     /// page changes a run.</summary>
-    public async Task RefreshAsync() => await LoadAsync();
+    public Task RefreshAsync() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
 
     private async Task LoadAsync()
     {
@@ -253,6 +253,4 @@
 
         await OnCountChanged.InvokeAsync(_items.Count);
     }
-
-    public void Dispose() => _gate.Dispose();
 }

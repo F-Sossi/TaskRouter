@@ -1,5 +1,4 @@
 @using TaskRouter.Core.Runner
-@implements IDisposable
 
 @inject IWorkflowInboxClient Inbox
 @inject IWorkflowRunnerClient Runner
@@ -48,7 +47,7 @@
                 var filter = _filters.GetValueOrDefault(scope.Key);
                 var shown = filter is null ? rows : rows.Where(r => HolderKey(r) == filter).ToList();
 
-                <MudExpansionPanel Expanded="true">
+                <MudExpansionPanel @key="scope.Key" Expanded="true">
                     <TitleContent>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                             <MudText Typo="Typo.subtitle1">@scope.DisplayName</MudText>
@@ -66,6 +65,8 @@
                                 @foreach (var holder in Holders(rows))
                                 {
                                     <MudChip T="string" Size="Size.Small"
+                                             title="@($"Show only {holder.Label}")"
+                                             aria-pressed="@(filter == holder.Key ? "true" : "false")"
                                              Color="@(holder.Key == UnclaimedKey ? Color.Warning : Color.Default)"
                                              Variant="@(filter == holder.Key ? Variant.Filled : Variant.Outlined)"
                                              OnClick="@(() => ToggleFilter(scope.Key, holder.Key))">
@@ -87,7 +88,7 @@
                                     <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => (i.DueDate ?? DateTime.MaxValue, i.TaskId)))" T="WorkloadItem">Due</MudTableSortLabel></MudTh>
                                     @if (AllowActions)
                                     {
-                                        <MudTh />
+                                        <MudTh aria-label="Actions" />
                                     }
                                 </HeaderContent>
                                 <RowTemplate>
@@ -127,22 +128,25 @@
                                     <MudTd DataLabel="Waiting">@InboxFormat.Waited(context.Created)</MudTd>
                                     <MudTd DataLabel="Due">
                                         <MudText Typo="Typo.body2"
-                                                 Color="@(context.DueDate is { } due && due < DateTime.UtcNow ? Color.Error : Color.Default)">
+                                                 Color="@(context.DueDate is { } due && due < DateTime.UtcNow ? Color.Error : Color.Default)"
+                                                 Class="@(context.DueDate is null && context.OverdueFiredAt is null ? "mud-text-secondary" : "")">
                                             @InboxFormat.DueCell(context.DueDate, context.OverdueFiredAt)
                                         </MudText>
                                     </MudTd>
                                     @if (AllowActions)
                                     {
-                                        <MudTd>
+                                        <MudTd DataLabel="Actions">
                                             <MudStack Row="true" Spacing="1" Justify="Justify.FlexEnd">
                                                 @if (context.IsUnclaimed)
                                                 {
                                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                                               Disabled="@_busy" OnClick="@(() => TakeAsync(context))">Take it</MudButton>
+                                                               Disabled="@_busy" aria-label="@($"Take {context.TaskLabel}")"
+                                                               OnClick="@(() => TakeAsync(context))">Take it</MudButton>
                                                 }
                                                 <MudTooltip Text="Reassign">
                                                     <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small"
-                                                                   Disabled="@_busy" OnClick="@(() => ReassignAsync(context))" />
+                                                                   Disabled="@_busy" aria-label="@($"Reassign {context.TaskLabel}")"
+                                                                   OnClick="@(() => ReassignAsync(context))" />
                                                 </MudTooltip>
                                             </MudStack>
                                         </MudTd>
@@ -161,11 +165,14 @@
     /// <summary>Whose groups to show. A host with authentication passes the signed-in user.</summary>
     [Parameter, EditorRequired] public string ActorId { get; set; } = string.Empty;
 
-    /// <summary>Raised with the open-row count after every load, so a host can badge a tab.</summary>
+    /// <summary>Raised with the open-row count after every successful load (and with 0 for a
+    /// blank actor), so a host can badge a tab. Not raised when a load fails: a badge of 0 would
+    /// claim nobody has work.</summary>
     [Parameter] public EventCallback<int> OnCountChanged { get; set; }
 
-    /// <summary>Raised after a successful claim or reassign. A host refreshes its inbox from
-    /// this, because a claimed task has just become the viewer's.</summary>
+    /// <summary>Raised after a successful claim or reassign. A signal only, with no data: the
+    /// host re-reads what it needs, for example its inbox, because a claimed task has just
+    /// become the viewer's.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
     /// <summary>False draws no action column, for a read-only report.</summary>
@@ -185,6 +192,7 @@
 
     /// <summary>One load at a time, for the same reason as WorkflowInbox: two concurrent loads
     /// against an EF DbContext throw.</summary>
+    // Deliberately not disposed: nothing unmanaged, and disposing mid-load makes Release throw.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>The runner's reassign dialog size, so the dialog looks the same from both.</summary>
@@ -203,24 +211,40 @@
         await LoadAsync();
     }
 
-    /// <summary>Re-polls. Public so a host can refresh after something elsewhere changes.</summary>
-    public async Task RefreshAsync() => await LoadAsync();
+    /// <summary>Re-polls. Public so a host can refresh after something elsewhere changes. Safe
+    /// to call from outside the renderer, for example from a timer.</summary>
+    public Task RefreshAsync() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
 
     private async Task LoadAsync()
     {
         if (string.IsNullOrWhiteSpace(ActorId))
         {
             _view = new([], []);
+            _error = null;
+            _loadFailed = false;
             _loading = false;
+            await OnCountChanged.InvokeAsync(0);
             return;
         }
 
+        var succeeded = false;
         await _gate.WaitAsync();
         try
         {
             _loading = true;
             _loadFailed = false;
+            _error = null;
             _view = await Inbox.GetWorkloadAsync(ActorId);
+            succeeded = true;
+
+            // A filter whose holder has no rows left would hide everything with no visible chip.
+            foreach (var key in _filters.Keys.ToList())
+            {
+                if (!_view.Items.Any(i => i.ScopeKey == key && HolderKey(i) == _filters[key]))
+                {
+                    _filters.Remove(key);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -235,13 +259,16 @@
             _gate.Release();
         }
 
-        await OnCountChanged.InvokeAsync(_view.Items.Count);
+        if (succeeded)
+        {
+            await OnCountChanged.InvokeAsync(_view.Items.Count);
+        }
     }
 
     private List<WorkloadItem> RowsIn(string scopeKey) =>
         [.. _view.Items.Where(i => i.ScopeKey == scopeKey)];
 
-    private static string HolderKey(WorkloadItem item) => item.AssignedToActorId ?? UnclaimedKey;
+    private static string HolderKey(WorkloadItem item) => item.IsUnclaimed ? UnclaimedKey : item.AssignedToActorId ?? UnclaimedKey;
 
     private static string Summary(IReadOnlyCollection<WorkloadItem> rows)
     {
@@ -286,33 +313,66 @@
         AppRelativeUrl.From(subjectUrl, new Uri(Nav.BaseUri).AbsolutePath);
 
     /// <summary>Claims an unclaimed task for the viewer, leaving its org unit as it is.</summary>
-    private Task TakeAsync(WorkloadItem item) =>
-        PerformAsync(() => Runner.ReassignAsync(
-            item.TaskId, ActorId, item.BranchKey, ActorId, "Taken from the group workload."));
+    private Task TakeAsync(WorkloadItem item)
+    {
+        // Captured now: ActorId can change before the call runs, and the action must be
+        // attributed to whoever clicked.
+        var performer = ActorId;
+
+        return PerformAsync(() => Runner.ReassignAsync(
+            item.TaskId, performer, item.BranchKey, performer, "Taken from the group workload."));
+    }
 
     private async Task ReassignAsync(WorkloadItem item)
     {
-        var parameters = new DialogParameters<RunnerReassignDialog>
+        if (_busy)
         {
-            { x => x.TaskLabel, item.TaskLabel },
-            { x => x.Actors, await Runner.GetActorsAsync() },
-            { x => x.OrgUnits, await Runner.GetOrgUnitsAsync() },
-            { x => x.CurrentActorId, item.AssignedToActorId },
-            { x => x.CurrentBranchKey, item.BranchKey }
-        };
+            return;
+        }
 
-        var dialog = await Dialogs.ShowAsync<RunnerReassignDialog>("Reassign task", parameters, SmallDialog);
-        var result = await dialog.Result;
+        var performer = ActorId;
+        DialogResult? result;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var parameters = new DialogParameters<RunnerReassignDialog>
+            {
+                { x => x.TaskLabel, item.TaskLabel },
+                { x => x.Actors, await Runner.GetActorsAsync() },
+                { x => x.OrgUnits, await Runner.GetOrgUnitsAsync() },
+                { x => x.CurrentActorId, item.AssignedToActorId },
+                { x => x.CurrentBranchKey, item.BranchKey }
+            };
+
+            var dialog = await Dialogs.ShowAsync<RunnerReassignDialog>("Reassign task", parameters, SmallDialog);
+            result = await dialog.Result;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            return;
+        }
+        finally
+        {
+            // Before PerformAsync, whose own guard would otherwise refuse the call.
+            _busy = false;
+        }
 
         if (result is { Canceled: false, Data: WorkflowRunner.ReassignRequest request })
         {
             await PerformAsync(() => Runner.ReassignAsync(
-                item.TaskId, request.ActorId, request.BranchKey, ActorId, request.Note));
+                item.TaskId, request.ActorId, request.BranchKey, performer, request.Note));
         }
     }
 
     private async Task PerformAsync(Func<Task<RunnerResult>> action)
     {
+        if (_busy)
+        {
+            return;
+        }
+
         _busy = true;
         _error = null;
         try
@@ -337,6 +397,4 @@
             _busy = false;
         }
     }
-
-    public void Dispose() => _gate.Dispose();
 }
