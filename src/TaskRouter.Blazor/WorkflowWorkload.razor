@@ -66,7 +66,7 @@
                                 {
                                     <MudChip T="string" Size="Size.Small"
                                              title="@($"Show only {holder.Label}")"
-                                             aria-pressed="@(filter == holder.Key ? "true" : "false")"
+                                             role="button" aria-pressed="@(filter == holder.Key ? "true" : "false")"
                                              Color="@(holder.Key == UnclaimedKey ? Color.Warning : Color.Default)"
                                              Variant="@(filter == holder.Key ? Variant.Filled : Variant.Outlined)"
                                              OnClick="@(() => ToggleFilter(scope.Key, holder.Key))">
@@ -140,7 +140,7 @@
                                                 @if (context.IsUnclaimed)
                                                 {
                                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                                               Disabled="@_busy" aria-label="@($"Take {context.TaskLabel}")"
+                                                               Disabled="@_busy" aria-label="@($"Take it: {context.TaskLabel}")"
                                                                OnClick="@(() => TakeAsync(context))">Take it</MudButton>
                                                 }
                                                 <MudTooltip Text="Reassign">
@@ -228,13 +228,23 @@
         }
 
         var succeeded = false;
+        var actor = ActorId;
         await _gate.WaitAsync();
         try
         {
             _loading = true;
             _loadFailed = false;
             _error = null;
-            _view = await Inbox.GetWorkloadAsync(ActorId);
+            var loaded = await Inbox.GetWorkloadAsync(actor);
+
+            // The blank-actor branch above does not wait on the gate, so without this check an
+            // earlier load could finish after it and overwrite it with someone else's work.
+            if (actor != ActorId)
+            {
+                return;
+            }
+
+            _view = loaded;
             succeeded = true;
 
             // A filter whose holder has no rows left would hide everything with no visible chip.
