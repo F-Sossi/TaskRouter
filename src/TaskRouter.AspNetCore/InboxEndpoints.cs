@@ -91,5 +91,23 @@ internal static class InboxEndpoints
 
             return Results.Ok(await client.GetOrgUnitsAsync(actorId, ct).ConfigureAwait(false));
         });
+
+        // The workload: open tasks on subjects in the actor's scopes, whoever holds them.
+        // Takes no actor or scope from the caller: what anyone may see is the host's
+        // directory's answer about the authenticated actor, so nobody can ask for another
+        // person's groups by naming them.
+        group.MapGet("/inbox/workload", async (
+            HttpContext http,
+            [FromServices] IWorkflowInboxClient client,
+            [FromServices] IWorkflowEndpointActorAccessor accessor,
+            CancellationToken ct) =>
+        {
+            if (WorkflowEndpointActor.Resolve(http, accessor, out var actorId) is { } failure)
+            {
+                return failure;
+            }
+
+            return Results.Ok(await client.GetWorkloadAsync(actorId, ct).ConfigureAwait(false));
+        });
     }
 }

@@ -270,7 +270,7 @@ flowchart LR
   S2["IWorkflowAssignmentResolver<br/><i>who gets this task</i>"]
   S3["IWorkflowAuthorizationPolicy<br/><i>may this actor act</i>"]
   S4["IRouteConditionEvaluator<br/><i>is this route's condition met</i>"]
-  S5["IWorkflowActorResolver<br/><i>your people, your org units,<br/>and which ones an actor covers</i>"]
+  S5["IWorkflowActorResolver<br/><i>your people, your org units,<br/>which ones and which scopes<br/>an actor covers</i>"]
   S6["IWorkflowSubjectResolver<br/><i>what is ChangeRequest:42 called</i>"]
   S7["IWorkflowDueDateResolver<br/><i>when is this due</i>"]
   S8["IWorkflowProgressSink<br/>IWorkflowNotificationSink<br/><i>where does output go</i>"]
@@ -428,7 +428,25 @@ is why the same runner drives both the builder's "Try it" pane and a real docume
 | `AssignmentRoles` | Role keys are opaque, so the engine cannot enumerate them | Authors get no "who does this go to" choices |
 | `IWorkflowEditorActorAccessor` | Every workflow edit is attributed to somebody | **Throws.** A placeholder would attribute every edit to a fiction |
 | `IWorkflowActorResolver` | Who your people are, what your org units are | Empty pickers, one log line |
-| `IWorkflowSubjectResolver` | What `ChangeRequest:42` is called | Raw keys in the inbox, no links |
+| `IWorkflowSubjectResolver` | What `ChangeRequest:42` is called, and which scope it is in (`SubjectDescriptor.ScopeKey`) | Raw keys in the inbox, no links; no scope, so nothing in the workload view |
+| `IWorkflowActorResolver.GetScopesForAsync` | Which scopes an actor may see | None, so the workload view is empty |
+
+### Reading a group's work, and claiming it
+
+Three reads and two writes sit beside each other, and the pairing is deliberate.
+
+| | Read | Write |
+|---|---|---|
+| What is waiting on me | `GetInboxAsync`, `GET /workflow/inbox/items` | |
+| What is open in my groups | `GetWorkloadAsync`, `GET /workflow/inbox/workload` | |
+| Every open task | `IWorkflowEngine.GetOpenTasksAsync`, sharing the inbox's predicate | |
+| Hand work to someone | | `ReassignTaskAsync`, `ReassignAsync`, authorized as `ReassignTask` |
+| Take work for yourself | | `ClaimTaskAsync`, `ClaimAsync`, `POST /workflow/runner/tasks/{taskId}/claim`, authorized as `ClaimTask` |
+
+`GetWorkloadAsync` fails closed, where the inbox degrades; see the next section. `ClaimTask` is
+its own operation because hosts restrict reassignment to managers, and the policy cannot tell a
+self-claim from handing work to somebody else. `ClaimAsync` has a default body that refuses, so
+a host-written runner client keeps compiling.
 
 > **A trap worth knowing.** Any minimal-API handler taking a library interface **must** mark it
 > `[FromServices]`. Without it an unregistered type is inferred as a *body* parameter, a GET

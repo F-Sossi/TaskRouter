@@ -139,6 +139,23 @@ public interface IWorkflowRunnerClient
         int taskId, string? toActorId, string? toBranchKey, string actorId, string? note,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Takes an unclaimed task for <paramref name="actorId"/>, keeping its branch. The
+    /// group workload's "Take it".
+    ///
+    /// <para>Separate from <see cref="ReassignAsync"/> because the host's policy decides it
+    /// as <see cref="WorkflowOperation.ClaimTask"/>, not
+    /// <see cref="WorkflowOperation.ReassignTask"/>: picking up your own work and directing
+    /// somebody else's are different acts, and hosts commonly keep the second for
+    /// managers.</para>
+    ///
+    /// <para>A default body, so a client a host wrote before claiming existed still
+    /// compiles. It refuses rather than falling back to a self-reassignment, which would
+    /// quietly put the claim back under the reassignment rule this exists to avoid.</para>
+    /// </summary>
+    Task<RunnerResult> ClaimAsync(int taskId, string actorId, CancellationToken ct = default) =>
+        Task.FromResult(RunnerResult.Failed("Claiming is not supported by this client."));
+
     Task<RunnerResult> UpdateNotesAsync(
         int taskId, string? notes, string actorId, CancellationToken ct = default);
 

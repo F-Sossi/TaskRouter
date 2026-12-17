@@ -1,7 +1,15 @@
 # Current State — read this first
 
 Snapshot of where the engine stands, so work can resume without re-deriving
-context. Last updated **2026-10-22**: `0.1.0-preview.16` — consistency: concurrent and failed
+context. Last updated **2026-12-16**: `0.1.0-preview.17` — the group workload view (not yet published). A "My groups" view (`WorkflowWorkload`)
+shows every open task on the subjects in the scopes a person can see, who holds each one, and
+what nobody has picked up. Scopes come from two new host seams (`GetScopesForAsync`,
+`SubjectDescriptor.ScopeKey`) and the view fails closed. Taking unclaimed work is its own
+operation, `ClaimTask`, because hosts restrict reassignment to managers. No migration; see the
+README note, [the spec](docs/superpowers/specs/2026-12-16-group-workload-design.md) and
+[the plan](docs/superpowers/plans/2026-12-16-group-workload.md), whose addendum records what the
+browser check changed.
+Before that, **2026-10-22**: `0.1.0-preview.16` — consistency: concurrent and failed
 operations can no longer leave a workflow wrong, default routes are fallbacks, and a step with
 no matching route is refused instead of ending the run. It has a migration and behaviour
 changes; see its entry below and [`docs/consistency-upgrade.md`](docs/consistency-upgrade.md).
@@ -45,6 +53,21 @@ baseline, schema policy, changelog, documentation of the public surface). Still 
    on the run.
 7. The demo's runner showed no complete button for the assignee during the 2026-10-15 browser
    check; the step was completed through `/documenttasks/complete` instead. Not investigated.
+8. (2026-12-16) A cancelled request surfaces from an engine read as `InvalidOperationException`:
+   `Try.RunAsync` turns `OperationCanceledException` into a failed `Result`, and `Unwrap`
+   rethrows it wrapped. An endpoint will log a client disconnect as a 500, not a cancellation.
+9. (2026-12-16) Dates read back through EF come out `DateTimeKind.Unspecified`, not `Utc`,
+   everywhere, including `InboxItem` and `WorkloadItem`. Arithmetic against `UtcNow` is correct
+   because the ticks are UTC, but a consumer calling `ToLocalTime()` or serializing with an
+   offset gets it wrong. A UTC value converter in the model builder would fix it library-wide.
+10. (2026-12-16) `WorkflowRunner`'s reassign handler has no double-click guard and does not
+    catch a directory or dialog failure; `WorkflowWorkload`'s does. Port the guard.
+11. (2026-12-16) `WorkflowWorkload` replaces its panels with a spinner on every reload, so a
+    render during a reload loses sort state and scroll position. Show the spinner only on the
+    first load.
+12. (2026-12-16) `EfWorkflowInboxClient` serializes its own calls, but other services sharing a
+    Blazor Server circuit's `DbContext` can still collide with it. A `DbContext` per operation
+    is the real fix, and is the host's choice.
 
 **Where the session ended (2026-10-06):** `main` clean and pushed, 0 warnings, 490/490 green,
 `0.1.0-preview.8` published. The first host's integration was rebuilt from scratch against a
@@ -61,6 +84,24 @@ nuget.org read-only 503, and by the time that could be retried the tag pointed a
 older than the fixes worth shipping — so the work went out as `preview.3` rather than
 force-pushing a public tag onto different content. The stale tag was deleted from GitHub on
 2026-10-01, so the tags now match the registry: `preview.1`, `preview.3`, `preview.4`.
+
+### `0.1.0-preview.17` — group workload, 2026-12-16
+
+The "My groups" view (`WorkflowWorkload`), the scope seams it reads
+(`IWorkflowActorResolver.GetScopesForAsync`, `SubjectDescriptor.ScopeKey`), and `ClaimTask`, a
+separate operation from reassignment. `EfWorkflowInboxClient` now serializes its calls, and the
+inbox reloads its section list when the actor changes. No migration.
+
+Breaking points, from the README note: a policy that denies unknown operations refuses claiming,
+and one that allows them lets anyone claim any unclaimed task, so add a `ClaimTask` rule;
+`IWorkflowInboxClient` gains `GetWorkloadAsync`; `IWorkflowEngine` gains `GetOpenTasksAsync` and
+`ClaimTaskAsync`; `SubjectDescriptor` gained a parameter (four-part deconstruction);
+`WorkflowInbox` is no longer `IDisposable`; and every Microsoft/ASP.NET package floor moves from
+10.0.10 to 10.0.16 for an ASP.NET Core security advisory (GHSA-rqwp-67g9-2w53), so hosts move
+with it. The demo's groups were also renamed to neutral names (Project Alpha, Project Beta,
+Facilities). See
+[the spec](docs/superpowers/specs/2026-12-16-group-workload-design.md) and
+[the plan](docs/superpowers/plans/2026-12-16-group-workload.md).
 
 ### `0.1.0-preview.16` — consistency, 2026-10-22
 

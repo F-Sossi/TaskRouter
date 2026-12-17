@@ -76,6 +76,28 @@ therefore belong to the consumer:
 Upgrading to `0.1.0-preview.16` needs a migration and changes some routing behaviour; read
 [the upgrade notes](docs/consistency-upgrade.md) before deploying it.
 
+`0.1.0-preview.17` adds the group workload view (`WorkflowWorkload`) and a `ClaimTask` operation.
+It needs no migration. To use the view, a host implements `IWorkflowActorResolver.GetScopesForAsync`
+and sets `SubjectDescriptor.ScopeKey`; both default to "no scope", so the view stays empty until
+the host does. "Take it" calls `IWorkflowRunnerClient.ClaimAsync`
+(`POST /workflow/runner/tasks/{taskId}/claim`), which is authorized as `ClaimTask`, not
+`ReassignTask`. A host whose authorization policy denies operations it does not know must add a
+rule for `ClaimTask`, or claiming is refused. The opposite case matters more: a policy that
+*allows* operations it does not know, including the built-in allow-all policy used when none is
+registered, now lets any signed-in user claim any unclaimed task by id. Such a host should add an
+explicit `ClaimTask` rule, for example that the claimant covers the task's branch. A host that implements `IWorkflowInboxClient` itself
+must add `GetWorkloadAsync`, and one that implements `IWorkflowEngine` or `IWorkflowRunnerClient`
+gains members: `ClaimAsync` has a default that refuses, but `GetOpenTasksAsync` and
+`ClaimTaskAsync` do not. The `SubjectDescriptor` constructor gained a parameter and now
+deconstructs into four parts, so preview releases need a recompile against the new packages.
+`WorkflowInbox` no longer implements `IDisposable`; a host calling `Dispose()` on it must stop.
+`EfWorkflowInboxClient` runs its calls one at a time, so that inbox components sharing a Blazor
+Server circuit's DbContext do not collide. Every Microsoft and ASP.NET package reference moves from
+10.0.10 to **10.0.16**, the first version fixing an ASP.NET Core denial-of-service advisory
+(GHSA-rqwp-67g9-2w53) that reached `TaskRouter.Blazor` through `Microsoft.Extensions.Validation`.
+That raises the floor for consumers: a host on older 10.0.x packages must move them to 10.0.16,
+and is only actually fixed once its runtime is 10.0.16 or later too.
+
 ```bash
 dotnet ef migrations add <Name> \
   --project samples/DemoDocuments.Server --context DemoDbContext --output-dir Data/Migrations

@@ -186,6 +186,49 @@ public class RunnerEndpointTests
             "A caller asserts what to do, never who is doing it.");
     }
 
+    /// <summary>
+    /// The claimant is whoever is signed in. A body naming somebody else is ignored: the
+    /// route takes no body at all, so there is nowhere for a spoofed actor to go.
+    /// </summary>
+    [TestMethod]
+    public async Task A_claim_goes_to_the_signed_in_actor_whatever_the_body_says()
+    {
+        var (runId, _) = await StartRunAsync("109");
+        var taskId = (await _host.Engine.GetRunAsync(runId)).Unwrap().Tasks.Single().Id;
+        await _host.Db.WorkflowTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.AssignedToActorId, (string?)null)
+            .SetProperty(t => t.AssignedBranchKey, "C100"));
+
+        // The route ignores this today because it binds no body. The test is here for the
+        // day somebody adds a body parameter -- a note, say -- and binds an actor from it
+        // as well: the claim must still go to the principal.
+        var request = _host.Request(HttpMethod.Post, $"/workflow/runner/tasks/{taskId}/claim", "user-claimer");
+        request.Content = JsonContent.Create(new { actorId = "user-mallory" });
+
+        var response = await _host.Client.SendAsync(request);
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<RunnerResult>();
+        Assert.IsNotNull(result);
+        Assert.IsTrue(result.Success, result.Error);
+
+        var task = await _host.Db.WorkflowTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        Assert.AreEqual("user-claimer", task.AssignedToActorId,
+            "A caller asserts what to do, never who is doing it.");
+        Assert.AreEqual("C100", task.AssignedBranchKey);
+    }
+
+    [TestMethod]
+    public async Task A_claim_without_an_actor_is_refused_before_it_reaches_the_engine()
+    {
+        var (runId, _) = await StartRunAsync("110");
+        var taskId = (await _host.Engine.GetRunAsync(runId)).Unwrap().Tasks.Single().Id;
+
+        var response = await _host.Client.PostAsync($"/workflow/runner/tasks/{taskId}/claim", content: null);
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     [TestMethod]
     public async Task A_refusal_from_the_engine_is_a_result_not_a_fault()
     {

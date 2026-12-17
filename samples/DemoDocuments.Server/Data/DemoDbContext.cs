@@ -26,6 +26,7 @@ public class DemoDbContext(DbContextOptions<DemoDbContext> options)
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<Division> Divisions => Set<Division>();
     public DbSet<Person> People => Set<Person>();
+    public DbSet<PersonGroup> PersonGroups => Set<PersonGroup>();
     public DbSet<WorkItem> WorkItems => Set<WorkItem>();
 
     // ── Engine ──
@@ -113,6 +114,13 @@ public class DemoDbContext(DbContextOptions<DemoDbContext> options)
         {
             e.HasKey(x => x.ActorId);
             e.Property(x => x.ActorId).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<PersonGroup>(e =>
+        {
+            e.HasKey(x => new { x.ActorId, x.GroupId });
+            e.Property(x => x.ActorId).HasMaxLength(200);
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId);
         });
 
     }

@@ -192,6 +192,79 @@ public sealed partial class WorkflowEngine
                 .ConfigureAwait(false);
         }, ct));
 
+    public Task<Result<Unit>> ClaimTaskAsync(
+        int taskId,
+        string actorId,
+        CancellationToken ct = default) =>
+        Try.RunAsync(() => InTransactionAsync(async token =>
+        {
+            var task = await LoadTaskAsync(taskId, token).ConfigureAwait(false);
+
+            await AuthorizeAsync(
+                WorkflowOperation.ClaimTask, task, actorId, null, null, token)
+                .ConfigureAwait(false);
+
+            if (task.Status is not (WorkflowTaskStatus.NotStarted or WorkflowTaskStatus.InProgress))
+            {
+                throw new InvalidOperationException(
+                    $"Task {taskId} is not open ({task.Status}), so there is nothing to claim.");
+            }
+
+            if (task.AssignedToActorId == actorId)
+            {
+                throw new InvalidOperationException($"Task {taskId} is already yours.");
+            }
+
+            if (task.AssignedToActorId is not null)
+            {
+                throw AlreadyClaimed(taskId);
+            }
+
+            var now = DateTime.UtcNow;
+
+            // Conditional, rather than setting the tracked entity and saving. The checks
+            // above read a row another request may be claiming at this moment; the WHERE
+            // clause is what makes "still open and still unclaimed" true at the instant of
+            // the write, so of two claims at once exactly one lands. LoadTaskAsync's run
+            // lock already makes them take turns, but that is a property of how the task was
+            // loaded, and this must not depend on it.
+            var claimed = await db.WorkflowTasks
+                .Where(t => t.Id == taskId
+                            && t.AssignedToActorId == null
+                            && (t.Status == WorkflowTaskStatus.NotStarted
+                                || t.Status == WorkflowTaskStatus.InProgress))
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(t => t.AssignedToActorId, actorId)
+                    .SetProperty(t => t.ModifierId, actorId)
+                    .SetProperty(t => t.Modified, now), token)
+                .ConfigureAwait(false);
+
+            if (claimed == 0)
+            {
+                throw AlreadyClaimed(taskId);
+            }
+
+            // The tracked entity still says unclaimed. Triggers fired below are handed it,
+            // and one told "this task was assigned" must see who it went to. Assigned rather
+            // than reloaded: a plain property change is what the tracking checkpoint sees,
+            // so a failure after this point (the save, a trigger, the commit) puts the
+            // tracked task back to unclaimed along with the row. The UPDATE SaveChanges
+            // sends for it writes the values already there.
+            task.AssignedToActorId = actorId;
+            task.ModifierId = actorId;
+            task.Modified = now;
+
+            Log(task.Id, "Claimed",
+                $"Claimed by '{actorId}' / branch '{task.AssignedBranchKey}'.", actorId, now);
+            await db.SaveChangesAsync(token).ConfigureAwait(false);
+
+            await FireAsync(task, WorkflowEventKind.TaskAssigned, actorId, ct: token)
+                .ConfigureAwait(false);
+        }, ct));
+
+    private static InvalidOperationException AlreadyClaimed(int taskId) =>
+        new($"Task {taskId} is already claimed by someone else.");
+
     public Task<Result<WorkflowTaskSnapshot>> AddAdHocTaskAsync(
         int parentTaskId,
         int taskDefinitionId,

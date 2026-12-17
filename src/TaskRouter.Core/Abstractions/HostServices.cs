@@ -68,6 +68,24 @@ public interface IWorkflowActorResolver
     /// </summary>
     Task<WorkflowAssignment> GetAssignmentForAsync(
         string? actorId, CancellationToken ct = default);
+
+    /// <summary>
+    /// The scopes whose subjects this actor may see, in the order the workload view should
+    /// list them.
+    ///
+    /// <para><b>Exactly the scopes the person may open, no more.</b> Scopes are usually
+    /// permissions, and the workload view shows other people's tasks in every scope returned
+    /// here. Inheritance, "admins see everything", and similar rules are the host's; the library
+    /// applies none of its own.</para>
+    ///
+    /// <para>Defaults to none, so that a directory written before scopes existed keeps
+    /// compiling and its workload view shows nothing rather than everything. Unlike the rest of
+    /// this seam, a failure here is not degraded: the workload view surfaces it as an
+    /// error.</para>
+    /// </summary>
+    Task<IReadOnlyList<ScopeOption>> GetScopesForAsync(
+        string actorId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ScopeOption>>([]);
 }
 
 /// <summary>

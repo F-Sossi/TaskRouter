@@ -19,4 +19,19 @@ public sealed record BranchOption(string Key, string DisplayName);
 /// <para><see cref="Url"/> is relative to the app's base — see <c>InboxItem.SubjectUrl</c>
 /// for why, and for what happens to one with a leading slash.</para>
 /// </summary>
-public sealed record SubjectDescriptor(string? Label, string? Subtitle, string? Url);
+/// <param name="ScopeKey">
+/// The <see cref="ScopeOption.Key"/> of the scope the subject is in, compared ordinally, or
+/// null if it is in none or the host cannot say. Appended with a default because hosts construct this positionally. A null keeps
+/// the subject out of the workload view, which fails closed: nothing says the viewer may see
+/// it.
+/// </param>
+public sealed record SubjectDescriptor(string? Label, string? Subtitle, string? Url, string? ScopeKey = null);
+
+/// <summary>
+/// A grouping of subjects the host scopes visibility by: a permission group, a department, a
+/// programme. The key is opaque to the engine, and the name is the host's.
+///
+/// <para>Not an org unit. An org unit is where a <i>task</i> is routed; a scope is what a
+/// <i>subject</i> belongs to. The two are independent, and the workload view shows both.</para>
+/// </summary>
+public sealed record ScopeOption(string Key, string DisplayName);

@@ -140,6 +140,30 @@ public class HttpRunnerClientTests
     }
 
     [TestMethod]
+    public async Task Claiming_goes_over_the_wire_and_sticks()
+    {
+        await _host.Db.WorkflowTasks.Where(t => t.Id == _taskId).ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.AssignedToActorId, (string?)null)
+            .SetProperty(t => t.AssignedBranchKey, "C100"));
+
+        var claimed = await _client.ClaimAsync(_taskId, _actor);
+        Assert.IsTrue(claimed.Success, claimed.Error);
+
+        var task = (await _client.GetRunAsync(_runId, _actor))!.Tasks.Single(t => t.Id == _taskId);
+        Assert.AreEqual(_actor, task.AssignedToActorId, "The claim reported success but the task did not move.");
+        Assert.AreEqual("C100", task.AssignedBranchKey);
+
+        // Somebody else, signed in as themselves: the server takes the claimant from the
+        // principal, so the header is what has to change, not the argument.
+        _host.Client.DefaultRequestHeaders.Remove(EndpointTestHost.ActorHeader);
+        _host.Client.DefaultRequestHeaders.Add(EndpointTestHost.ActorHeader, "user-latecomer");
+
+        var again = await _client.ClaimAsync(_taskId, "user-latecomer");
+        Assert.IsFalse(again.Success, "A held task cannot be claimed, over the wire as in process.");
+        StringAssert.Contains(again.Error, "already claimed");
+    }
+
+    [TestMethod]
     public async Task A_transport_failure_is_a_failed_result_rather_than_an_exception()
     {
         // "The server said no" and "the server could not be reached" are the same thing to
@@ -234,6 +258,51 @@ public class HttpRunnerClientTests
         var wrong = new HttpWorkflowInboxClient(_host.Client, prefix: "/no-such-prefix");
 
         await Assert.ThrowsExactlyAsync<HttpRequestException>(() => wrong.GetInboxAsync(_actor));
+    }
+
+    [TestMethod]
+    public async Task The_workload_round_trips_over_HTTP()
+    {
+        var inbox = new HttpWorkflowInboxClient(_host.Client);
+
+        // _actor holds a task of its own; put a new document in one of _actor's groups.
+        var groupId = await _host.Db.Groups.OrderBy(g => g.Id).Select(g => g.Id).FirstAsync();
+        if (!await _host.Db.PersonGroups.AnyAsync(pg => pg.ActorId == _actor && pg.GroupId == groupId))
+        {
+            _host.Db.PersonGroups.Add(new PersonGroup { ActorId = _actor, GroupId = groupId });
+        }
+
+        var doc = new ChangeRequest
+        {
+            Title = "Wire", DocNumber = "CR-500", Originator = "user-a", CreatorId = "user-a", GroupId = groupId
+        };
+        _host.Db.Documents.Add(doc);
+        await _host.Db.SaveChangesAsync();
+
+        var run = (await _host.Engine.StartRunAsync(
+            new WorkflowSubject("ChangeRequest", doc.Id.ToString()),
+            await _host.Db.WorkflowDefinitions.Where(d => !d.IsSubWorkflow).Select(d => d.Id).FirstAsync(),
+            "user-a")).Unwrap();
+
+        var view = await inbox.GetWorkloadAsync(_actor);
+
+        var groupName = await _host.Db.Groups.Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync();
+        Assert.AreEqual(groupName, view.Scopes.Single(s => s.Key == groupId.ToString()).DisplayName);
+        var row = view.Items.Single(i => i.TaskId == run.Tasks.Single().Id);
+        Assert.AreEqual("CR-500", row.SubjectLabel);
+        Assert.AreEqual(groupId.ToString(), row.ScopeKey);
+        Assert.AreEqual(_actor, row.AssignedToActorId);
+        Assert.IsNotNull(row.AssigneeName);
+        Assert.IsFalse(row.IsUnclaimed);
+        Assert.IsNull(row.DueDate);
+    }
+
+    [TestMethod]
+    public async Task A_failed_workload_request_throws_rather_than_reading_as_empty()
+    {
+        var wrong = new HttpWorkflowInboxClient(_host.Client, prefix: "/no-such-prefix");
+
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => wrong.GetWorkloadAsync(_actor));
     }
 
     [TestMethod]

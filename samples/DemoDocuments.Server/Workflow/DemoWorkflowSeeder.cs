@@ -41,6 +41,12 @@ public static class DemoWorkflowSeeder
     {
         ArgumentNullException.ThrowIfNull(db);
 
+        // Org and groups first, each behind its own guard, so a database seeded before
+        // memberships existed still gets them; the early return below skips only the
+        // workflow definition.
+        await SeedOrgAsync(db, ct).ConfigureAwait(false);
+        await SeedGroupsAsync(db, ct).ConfigureAwait(false);
+
         var existing = await db.WorkflowDefinitions
             .FirstOrDefaultAsync(w => w.Name == ChangeRequestWorkflowName, ct).ConfigureAwait(false);
 
@@ -48,8 +54,6 @@ public static class DemoWorkflowSeeder
         {
             return existing.Id;
         }
-
-        await SeedOrgAsync(db, ct).ConfigureAwait(false);
 
         const string actor = "system";
         var now = DateTime.UtcNow;
@@ -485,6 +489,51 @@ public static class DemoWorkflowSeeder
         }
     }
 
+    /// <summary>
+    /// Groups and who is in them, for the workload view. Separate from SeedOrgAsync, and
+    /// guarded on its own (it does nothing once any membership exists), so a database seeded before memberships existed gets them too.
+    ///
+    /// Shapes the view needs to exercise: one person in two groups, a group with members but
+    /// no documents (it must still be listed as "0 open"), and one person in none.
+    /// </summary>
+    private static async Task SeedGroupsAsync(DemoDbContext db, CancellationToken ct)
+    {
+        if (await db.PersonGroups.AnyAsync(ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        foreach (var name in new[] { "Project Alpha", "Project Beta", "Facilities" })
+        {
+            if (!await db.Groups.AnyAsync(g => g.Name == name, ct).ConfigureAwait(false))
+            {
+                db.Groups.Add(new Group { Name = name });
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var id = await db.Groups.ToDictionaryAsync(g => g.Name, g => g.Id, ct).ConfigureAwait(false);
+        int alpha = id["Project Alpha"], beta = id["Project Beta"], facilities = id["Facilities"];
+
+        // user-unassigned: deliberately in no group.
+        db.PersonGroups.AddRange(
+            new PersonGroup { ActorId = "user-originator", GroupId = alpha },
+            new PersonGroup { ActorId = "user-originator", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = alpha },
+            new PersonGroup { ActorId = "user-division-head", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = facilities },
+            new PersonGroup { ActorId = "user-lead-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-lead-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-lead-c300", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c300", GroupId = facilities });
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
     private static async Task SeedOrgAsync(DemoDbContext db, CancellationToken ct)
     {
         if (await db.Sections.AnyAsync(ct).ConfigureAwait(false))
@@ -494,7 +543,7 @@ public static class DemoWorkflowSeeder
 
         var division = new Division { Name = "Engineering Division", DivisionHeadActorId = "user-division-head" };
         db.Divisions.Add(division);
-        db.Groups.Add(new Group { Name = "CVN-74 Availability" });
+        db.Groups.Add(new Group { Name = "Project Alpha" });
 
         db.Sections.AddRange(
             new Section { Code = "C100", Name = "Electrical", SectionLeadActorId = "user-lead-c100", Division = division },

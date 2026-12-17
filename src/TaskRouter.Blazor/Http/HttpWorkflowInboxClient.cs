@@ -33,6 +33,8 @@ public sealed class HttpWorkflowInboxClient(HttpClient http, string prefix = "/w
 
     private readonly string _unitsUrl = $"{http.RelativePrefix(prefix)}/inbox/org-units";
 
+    private readonly string _workloadUrl = $"{http.RelativePrefix(prefix)}/inbox/workload";
+
     public async Task<IReadOnlyList<InboxItem>> GetInboxAsync(
         string actorId, IReadOnlyList<string>? orgUnits = null, CancellationToken ct = default)
     {
@@ -49,6 +51,20 @@ public sealed class HttpWorkflowInboxClient(HttpClient http, string prefix = "/w
 
         return await response.Content.ReadFromJsonAsync<List<InboxItem>>(ct).ConfigureAwait(false)
             ?? throw new HttpRequestException($"{url} returned a null body.");
+    }
+
+    /// <summary>
+    /// The workload over HTTP. Throws on failure for the same reason the inbox does, and more
+    /// so: an empty workload reads as "nobody in your groups has anything to do".
+    /// </summary>
+    public async Task<WorkloadView> GetWorkloadAsync(string actorId, CancellationToken ct = default)
+    {
+        var response = await http.GetAsync(_workloadUrl, ct).ConfigureAwait(false);
+
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<WorkloadView>(ct).ConfigureAwait(false)
+               ?? throw new HttpRequestException($"{_workloadUrl} returned a null body.");
     }
 
     public async Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsAsync(

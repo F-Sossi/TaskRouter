@@ -242,6 +242,25 @@ internal static class RunnerEndpoints
                 .ConfigureAwait(false));
         });
 
+        // No body. The claimant is the signed-in actor and nobody else, so there is
+        // nothing a caller could usefully send -- and nowhere to put a spoofed one.
+        runner.MapPost("/tasks/{taskId:int}/claim", async (
+            int taskId,
+            HttpContext http,
+            [FromServices] IWorkflowRunnerClient client,
+            [FromServices] IWorkflowEndpointActorAccessor accessor,
+            CancellationToken ct) =>
+        {
+            if (WorkflowEndpointActor.Resolve(http, accessor, out var actorId) is { } failure)
+            {
+                return failure;
+            }
+
+            return Results.Ok(await client
+                .ClaimAsync(taskId, actorId, ct)
+                .ConfigureAwait(false));
+        });
+
         runner.MapPost("/tasks/{taskId:int}/notes", async (
             int taskId,
             UpdateNotesRequest body,

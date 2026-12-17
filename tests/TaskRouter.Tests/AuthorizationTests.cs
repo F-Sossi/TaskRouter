@@ -454,6 +454,11 @@ public class AuthorizationTests
             ("ReassignTaskAsync", async () =>
                 ErrorOf(await engine.ReassignTaskAsync(
                     task.Id, new WorkflowAssignment("user-b", null), "user-a"))),
+            // Gated as ClaimTask, not ReassignTask: taking unclaimed work for yourself is
+            // doing your own work, and a host restricting reassignment to managers must not
+            // thereby stop its employees picking work up.
+            ("ClaimTaskAsync", async () =>
+                ErrorOf(await engine.ClaimTaskAsync(task.Id, "user-a"))),
             ("ForkTaskAsync", async () =>
                 ErrorOf(await engine.ForkTaskAsync(task.Id, ["A", "B"], task.TaskDefinitionId, "user-a"))),
             ("AddBranchToForkAsync", async () =>
@@ -527,6 +532,40 @@ public class AuthorizationTests
             + "Add the missing method as a row in the table above, in the `calls` array, "
             + "and to DemoAuthorizationPolicy's switch, so it is actually gated rather than "
             + "merely declared.");
+    }
+
+    /// <summary>
+    /// A claim asks the policy about <see cref="WorkflowOperation.ClaimTask"/> and nothing
+    /// else, so a host can allow claiming while keeping reassignment for managers.
+    /// </summary>
+    [TestMethod]
+    public async Task A_policy_that_denies_ClaimTask_is_respected()
+    {
+        var task = await StartedTaskAsync();
+        task.AssignedToActorId = null;
+        task.AssignedBranchKey = "C100";
+        await _host.Db.SaveChangesAsync();
+        _host.Db.ChangeTracker.Clear();
+
+        _policy.DenyOperations.Add(WorkflowOperation.ClaimTask);
+        _policy.Seen.Clear();
+
+        var result = await _host.Engine.ClaimTaskAsync(task.Id, "user-claimer");
+
+        var error = result.UnwrapError();
+        Assert.IsInstanceOfType<WorkflowAuthorizationException>(error);
+        Assert.AreEqual(WorkflowOperation.ClaimTask, ((WorkflowAuthorizationException)error).Operation);
+        CollectionAssert.AreEqual(
+            new[] { (WorkflowOperation.ClaimTask, "user-claimer") }, _policy.Seen.ToArray());
+        Assert.IsNull(
+            (await _host.Db.WorkflowTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).AssignedToActorId,
+            "a denied claim must write nothing");
+
+        // And the reverse: denying reassignment leaves claiming alone.
+        _policy.DenyOperations.Clear();
+        _policy.DenyOperations.Add(WorkflowOperation.ReassignTask);
+
+        (await _host.Engine.ClaimTaskAsync(task.Id, "user-claimer")).Unwrap();
     }
 
     /// <summary>The error of a failed Result, or null if it succeeded. Generic because
@@ -683,6 +722,44 @@ public class DemoAuthorizationTests
             task.Id, await ValidOutcomeAsync(task), OtherSectionActorId);
 
         Assert.IsInstanceOfType<WorkflowAuthorizationException>(result.UnwrapError());
+    }
+
+    [TestMethod]
+    public async Task A_section_member_may_claim_unclaimed_work_in_their_section()
+    {
+        var task = await UnclaimedTaskInSectionAsync(SectionCode);
+
+        var result = await _host.Engine.ClaimTaskAsync(task.Id, SectionMateActorId);
+
+        Assert.IsTrue(result.IsOk, result.IsOk ? null : result.UnwrapError().Message);
+        var after = await _host.Db.WorkflowTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        Assert.AreEqual(SectionMateActorId, after.AssignedToActorId);
+        Assert.AreEqual(SectionCode, after.AssignedBranchKey);
+    }
+
+    [TestMethod]
+    public async Task A_section_member_may_not_claim_work_in_another_section()
+    {
+        var task = await UnclaimedTaskInSectionAsync(SectionCode);
+
+        var result = await _host.Engine.ClaimTaskAsync(task.Id, OtherSectionActorId);
+
+        Assert.IsInstanceOfType<WorkflowAuthorizationException>(result.UnwrapError());
+    }
+
+    [TestMethod]
+    public async Task A_section_member_who_may_not_reassign_may_still_claim()
+    {
+        // The reason ClaimTask exists: reassigning is managing in this policy, so the same
+        // worker is refused a self-reassignment and allowed a claim.
+        var task = await UnclaimedTaskInSectionAsync(SectionCode);
+
+        var reassign = await _host.Engine.ReassignTaskAsync(
+            task.Id, new WorkflowAssignment(SectionMateActorId, SectionCode), SectionMateActorId);
+        Assert.IsInstanceOfType<WorkflowAuthorizationException>(reassign.UnwrapError());
+
+        _host.Db.ChangeTracker.Clear();
+        (await _host.Engine.ClaimTaskAsync(task.Id, SectionMateActorId)).Unwrap();
     }
 
     [TestMethod]

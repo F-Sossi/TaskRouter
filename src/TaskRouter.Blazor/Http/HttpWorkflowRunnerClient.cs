@@ -139,6 +139,14 @@ public sealed class HttpWorkflowRunnerClient(HttpClient http, string prefix = "/
             new { actorId = toActorId, branchKey = toBranchKey, note },
             ct).ConfigureAwait(false);
 
+    /// <summary>
+    /// Posts no body: the server takes the claimant from the signed-in principal, so
+    /// <paramref name="actorId"/> is not sent, exactly as for every other write here.
+    /// </summary>
+    public async Task<RunnerResult> ClaimAsync(
+        int taskId, string actorId, CancellationToken ct = default) =>
+        await PostAsync($"{_root}/tasks/{taskId}/claim", new { }, ct).ConfigureAwait(false);
+
     public async Task<RunnerResult> UpdateNotesAsync(
         int taskId, string? notes, string actorId, CancellationToken ct = default) =>
         await PostAsync($"{_root}/tasks/{taskId}/notes", new { notes }, ct).ConfigureAwait(false);

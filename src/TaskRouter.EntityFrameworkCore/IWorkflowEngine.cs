@@ -107,6 +107,26 @@ public interface IWorkflowEngine
         CancellationToken ct = default);
 
     /// <summary>
+    /// Takes an unclaimed task for <paramref name="actorId"/>: the task becomes theirs and
+    /// keeps its branch. Fails if the task is not open, or somebody already holds it.
+    ///
+    /// <para>Not a reassignment to yourself. It is gated as
+    /// <see cref="WorkflowOperation.ClaimTask"/>, so a host can let anyone in a group pick
+    /// work up while keeping <see cref="WorkflowOperation.ReassignTask"/> for managers.</para>
+    ///
+    /// <para><b>Two claims at once have one winner.</b> A group workload shows the same
+    /// unclaimed task to everyone in the group, so two people clicking together is the
+    /// ordinary case. The write only lands while the row is still open and unclaimed, and
+    /// the loser is told it was already claimed. The host's policy is asked first, though,
+    /// so a loser it would not have allowed anyway is refused with the policy's own
+    /// message instead.</para>
+    /// </summary>
+    Task<Result<Unit>> ClaimTaskAsync(
+        int taskId,
+        string actorId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Abandons a run: every open task cancelled, the run marked
     /// <see cref="WorkflowRunStatus.Cancelled"/>.
     ///
@@ -158,6 +178,15 @@ public interface IWorkflowEngine
         string actorId,
         IReadOnlyList<string> branchKeys,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Every open task, whoever holds it, oldest first, ties broken by task id, for the workload view. "Open" means
+    /// exactly what it means in <see cref="GetOpenTasksForActorAsync"/>, because both share one
+    /// query. Unfiltered by scope: the engine cannot know what a subject belongs to, so the
+    /// caller filters. The read is unbounded (every open task in the system), so
+    /// callers should expect its cost to grow with open work.
+    /// </summary>
+    Task<Result<IReadOnlyList<InboxTaskSnapshot>>> GetOpenTasksAsync(CancellationToken ct = default);
 
     /// <summary>Forks a task into parallel branches, one per branch key.</summary>
     Task<Result<ForkResult>> ForkTaskAsync(
