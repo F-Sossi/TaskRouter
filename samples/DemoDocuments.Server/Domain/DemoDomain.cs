@@ -139,6 +139,17 @@ public class Person
 }
 
 /// <summary>
+/// Which groups a person belongs to. Many-to-many on purpose: the workload view exists for
+/// people who share work across several groups, and a single foreign key on Person could not
+/// show that.
+/// </summary>
+public class PersonGroup
+{
+    public required string ActorId { get; set; }
+    public int GroupId { get; set; }
+}
+
+/// <summary>
 /// Mirrors the original system's WorkItem, including the clamped CompletionPercentage that the
 /// workflow's progress reporting drives.
 /// </summary>

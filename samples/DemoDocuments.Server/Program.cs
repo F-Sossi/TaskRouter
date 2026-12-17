@@ -205,7 +205,11 @@ app.MapPost("/api/documents/change-requests", async (
         DueDate = request.DueDate,
         IsReplyRequired = request.IsReplyRequired,
         Urgency = request.Urgency ?? LarUrgency.Routine,
-        CreatorId = request.ActorId
+        CreatorId = request.ActorId,
+        // The first group when none is named, so a document created through the demo always
+        // appears in somebody's workload. A real host makes the user choose.
+        GroupId = request.GroupId
+                  ?? await db.Groups.OrderBy(g => g.Id).Select(g => (int?)g.Id).FirstOrDefaultAsync(),
     };
 
     db.Documents.Add(changeRequest);
@@ -377,7 +381,7 @@ await app.RunAsync();
 internal record CreateLarRequest(
     string Title, string DocNumber, string Originator, string ActorId,
     string? Description, DateTime? DueDate, bool IsReplyRequired,
-    LarUrgency? Urgency, List<string>? SectionCodes);
+    LarUrgency? Urgency, List<string>? SectionCodes, int? GroupId = null);
 
 internal record StartRequest(int DocumentId, DemoDocumentType DocumentType, string ActorId);
 internal record CompleteRequest(string OutcomeKey, string ActorId, string? Notes);

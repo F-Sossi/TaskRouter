@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Microsoft.EntityFrameworkCore;
 
 using DemoDocuments.Server.Data;
@@ -42,7 +44,7 @@ public sealed class DemoSubjectResolver(DemoDbContext db) : IWorkflowSubjectReso
         var documents = await db.Documents
             .AsNoTracking()
             .Where(d => wanted.Contains(d.Id))
-            .Select(d => new { d.Id, d.DocNumber, d.Title })
+            .Select(d => new { d.Id, d.DocNumber, d.Title, d.GroupId })
             .ToDictionaryAsync(d => d.Id, ct)
             .ConfigureAwait(false);
 
@@ -59,7 +61,10 @@ public sealed class DemoSubjectResolver(DemoDbContext db) : IWorkflowSubjectReso
                 resolved[subject] = new SubjectDescriptor(
                     Label: doc.DocNumber,
                     Subtitle: doc.Title,
-                    Url: $"documents/{doc.Id}");
+                    Url: $"documents/{doc.Id}",
+                    // The group the document belongs to. A document with none is in no
+                    // scope, and stays out of every workload view.
+                    ScopeKey: doc.GroupId?.ToString(CultureInfo.InvariantCulture));
             }
         }
 

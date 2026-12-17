@@ -50,6 +50,7 @@ public static class DemoWorkflowSeeder
         }
 
         await SeedOrgAsync(db, ct).ConfigureAwait(false);
+        await SeedGroupsAsync(db, ct).ConfigureAwait(false);
 
         const string actor = "system";
         var now = DateTime.UtcNow;
@@ -483,6 +484,51 @@ public static class DemoWorkflowSeeder
                 "Seeded sub-workflow failed validation: " +
                 string.Join("; ", errors.Select(e => $"{e.Code}: {e.Message}")));
         }
+    }
+
+    /// <summary>
+    /// Groups and who is in them, for the workload view. Separate from SeedOrgAsync, and
+    /// idempotent on its own, so a database seeded before memberships existed gets them too.
+    ///
+    /// Shapes the view needs to exercise: one person in two groups, a group with members but
+    /// no documents (it must still be listed as "0 open"), and one person in none.
+    /// </summary>
+    private static async Task SeedGroupsAsync(DemoDbContext db, CancellationToken ct)
+    {
+        if (await db.PersonGroups.AnyAsync(ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        foreach (var name in new[] { "CVN-74 Availability", "DDG-51 Overhaul", "Shore Facilities" })
+        {
+            if (!await db.Groups.AnyAsync(g => g.Name == name, ct).ConfigureAwait(false))
+            {
+                db.Groups.Add(new Group { Name = name });
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var id = await db.Groups.ToDictionaryAsync(g => g.Name, g => g.Id, ct).ConfigureAwait(false);
+        int cvn = id["CVN-74 Availability"], ddg = id["DDG-51 Overhaul"], shore = id["Shore Facilities"];
+
+        db.PersonGroups.AddRange(
+            new PersonGroup { ActorId = "user-originator", GroupId = cvn },
+            new PersonGroup { ActorId = "user-originator", GroupId = ddg },
+            new PersonGroup { ActorId = "user-division-head", GroupId = cvn },
+            new PersonGroup { ActorId = "user-division-head", GroupId = ddg },
+            new PersonGroup { ActorId = "user-division-head", GroupId = shore },
+            new PersonGroup { ActorId = "user-lead-c100", GroupId = cvn },
+            new PersonGroup { ActorId = "user-worker-c100", GroupId = cvn },
+            new PersonGroup { ActorId = "user-lead-c200", GroupId = ddg },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = cvn },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = ddg },
+            new PersonGroup { ActorId = "user-lead-c300", GroupId = ddg },
+            new PersonGroup { ActorId = "user-worker-c300", GroupId = shore });
+            // user-unassigned: deliberately in no group.
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task SeedOrgAsync(DemoDbContext db, CancellationToken ct)

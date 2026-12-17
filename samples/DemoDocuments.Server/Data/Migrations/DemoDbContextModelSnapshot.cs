@@ -149,6 +149,22 @@ namespace DemoDocuments.Server.Data.Migrations
                     b.ToTable("People");
                 });
 
+            modelBuilder.Entity("DemoDocuments.Server.Domain.PersonGroup", b =>
+                {
+                    b.Property<string>("ActorId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ActorId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("PersonGroups");
+                });
+
             modelBuilder.Entity("DemoDocuments.Server.Domain.Section", b =>
                 {
                     b.Property<int>("Id")
@@ -1392,6 +1408,15 @@ namespace DemoDocuments.Server.Data.Migrations
                         .HasForeignKey("GroupId");
 
                     b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("DemoDocuments.Server.Domain.PersonGroup", b =>
+                {
+                    b.HasOne("DemoDocuments.Server.Domain.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DemoDocuments.Server.Domain.Section", b =>

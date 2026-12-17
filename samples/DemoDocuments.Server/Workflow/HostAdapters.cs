@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Microsoft.EntityFrameworkCore;
 
 using DemoDocuments.Server.Data;
@@ -120,6 +122,24 @@ public class DemoDirectory(DemoDbContext db) : IWorkflowActorResolver
         var assignment = await GetAssignmentForAsync(actorId, ct).ConfigureAwait(false);
 
         return assignment.BranchKey is null ? [] : [assignment.BranchKey];
+    }
+
+    /// <summary>
+    /// The groups this person is a member of. The demo has no group hierarchy or admin rule;
+    /// a host that does applies it here, because the library applies none.
+    /// </summary>
+    public async Task<IReadOnlyList<ScopeOption>> GetScopesForAsync(
+        string actorId, CancellationToken ct = default)
+    {
+        var groups = await db.PersonGroups
+            .AsNoTracking()
+            .Where(pg => pg.ActorId == actorId)
+            .Join(db.Groups, pg => pg.GroupId, g => g.Id, (pg, g) => new { g.Id, g.Name })
+            .OrderBy(g => g.Name)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. groups.Select(g => new ScopeOption(g.Id.ToString(CultureInfo.InvariantCulture), g.Name))];
     }
 
     public async Task<WorkflowAssignment> GetAssignmentForAsync(
