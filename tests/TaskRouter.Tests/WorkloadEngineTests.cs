@@ -38,6 +38,7 @@ public class WorkloadEngineTests
     [TestMethod]
     public async Task It_returns_open_tasks_whoever_holds_them()
     {
+        // mine keeps StartRunAsync's default assignment to the starting actor.
         var mine = await StartAndGetEntryAsync("1");
         var theirs = await StartAndGetEntryAsync("2");
         var unclaimed = await StartAndGetEntryAsync("3");
@@ -47,9 +48,18 @@ public class WorkloadEngineTests
         unclaimed.AssignedBranchKey = "C300";
         await _host.Db.SaveChangesAsync();
 
-        var ids = (await _host.Engine.GetOpenTasksAsync()).Unwrap().Select(r => r.TaskId).ToList();
+        var rows = (await _host.Engine.GetOpenTasksAsync()).Unwrap();
+        var ids = rows.Select(r => r.TaskId).ToList();
 
         CollectionAssert.IsSubsetOf(new[] { mine.Id, theirs.Id, unclaimed.Id }, ids);
+
+        var theirRow = rows.Single(r => r.TaskId == theirs.Id);
+        Assert.AreEqual("user-worker-c200", theirRow.AssignedToActorId);
+        Assert.IsFalse(theirRow.IsUnclaimed);
+
+        var unclaimedRow = rows.Single(r => r.TaskId == unclaimed.Id);
+        Assert.AreEqual("C300", unclaimedRow.AssignedBranchKey);
+        Assert.IsTrue(unclaimedRow.IsUnclaimed);
     }
 
     [TestMethod]
@@ -85,18 +95,39 @@ public class WorkloadEngineTests
     }
 
     [TestMethod]
-    public async Task It_orders_by_created_then_id()
+    public async Task It_orders_by_created_first()
     {
         var first = await StartAndGetEntryAsync("1");
         var second = await StartAndGetEntryAsync("2");
 
-        // Same Created on both, as every branch of a fork has: the Id tiebreak decides.
-        second.Created = first.Created;
+        // Made newer than second although it has the lower Id: Created must beat Id.
+        first.Created = second.Created.AddMinutes(1);
         await _host.Db.SaveChangesAsync();
 
-        var ids = (await _host.Engine.GetOpenTasksAsync()).Unwrap().Select(r => r.TaskId).ToList();
+        var ours = new[] { first.Id, second.Id };
+        var ids = (await _host.Engine.GetOpenTasksAsync()).Unwrap()
+            .Select(r => r.TaskId).Where(ours.Contains).ToList();
 
-        Assert.IsLessThan(ids.IndexOf(second.Id), ids.IndexOf(first.Id));
+        CollectionAssert.AreEqual(new[] { second.Id, first.Id }, ids);
+    }
+
+    [TestMethod]
+    public async Task It_breaks_created_ties_by_id()
+    {
+        var a = await StartAndGetEntryAsync("1");
+        var b = await StartAndGetEntryAsync("2");
+        var c = await StartAndGetEntryAsync("3");
+
+        // Same Created on all, as every branch of a fork has: the Id tiebreak decides.
+        b.Created = a.Created;
+        c.Created = a.Created;
+        await _host.Db.SaveChangesAsync();
+
+        var ours = new[] { a.Id, b.Id, c.Id };
+        var ids = (await _host.Engine.GetOpenTasksAsync()).Unwrap()
+            .Select(r => r.TaskId).Where(ours.Contains).ToList();
+
+        CollectionAssert.AreEqual(ours.OrderBy(i => i).ToList(), ids);
     }
 
     [TestMethod]

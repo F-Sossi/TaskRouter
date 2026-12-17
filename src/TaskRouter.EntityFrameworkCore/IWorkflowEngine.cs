@@ -160,10 +160,11 @@ public interface IWorkflowEngine
         CancellationToken ct = default);
 
     /// <summary>
-    /// Every open task, whoever holds it, oldest first, for the workload view. "Open" means
+    /// Every open task, whoever holds it, oldest first, ties broken by task id, for the workload view. "Open" means
     /// exactly what it means in <see cref="GetOpenTasksForActorAsync"/>, because both share one
     /// query. Unfiltered by scope: the engine cannot know what a subject belongs to, so the
-    /// caller filters.
+    /// caller filters. The read is unbounded (every open task in the system), so
+    /// callers should expect its cost to grow with open work.
     /// </summary>
     Task<Result<IReadOnlyList<InboxTaskSnapshot>>> GetOpenTasksAsync(CancellationToken ct = default);
 
