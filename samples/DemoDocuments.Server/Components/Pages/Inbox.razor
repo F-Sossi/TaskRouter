@@ -7,7 +7,6 @@
 <MudStack Spacing="4">
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="4">
         <MudText Typo="Typo.h5" HtmlTag="h1">My tasks</MudText>
-        <MudBadge Content="_count" Color="Color.Info" Overlap="false" Visible="@(_count > 0)" />
         <MudSpacer />
         @* The demo has no authentication, so who you are is a picker. A real host
            passes its signed-in user and shows no control at all. *@
@@ -20,18 +19,41 @@
         </MudSelect>
     </MudStack>
 
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Everything open and waiting on you, oldest first, including unclaimed work in your
-        section. Click a task to open the document and act on it.
-    </MudText>
-
-    <WorkflowInbox ActorId="@_actorId" OnCountChanged="@(c => _count = c)" />
+    @* Keep both panels alive so each tab's badge stays current while the other is showing. *@
+    <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-4" KeepPanelsAlive="true">
+        <MudTabPanel Text="Mine" BadgeData="@(_mine > 0 ? _mine : null)" BadgeColor="Color.Info">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Everything open and waiting on you, oldest first, including unclaimed work in your
+                section. Click a task to open the document and act on it.
+            </MudText>
+            <WorkflowInbox @ref="_inbox" ActorId="@_actorId" OnCountChanged="@(c => _mine = c)" />
+        </MudTabPanel>
+        <MudTabPanel Text="My groups" BadgeData="@(_groups > 0 ? _groups : null)" BadgeColor="Color.Default">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Every open task on the documents in your groups, and who has it. Take unclaimed
+                work, or reassign it to balance the load.
+            </MudText>
+            <WorkflowWorkload ActorId="@_actorId" OnCountChanged="@(c => _groups = c)"
+                              OnChanged="RefreshInboxAsync" />
+        </MudTabPanel>
+    </MudTabs>
 </MudStack>
 
 @code {
     private List<PersonRow> _people = [];
     private string _actorId = string.Empty;
-    private int _count;
+    private int _mine;
+    private int _groups;
+    private WorkflowInbox? _inbox;
+
+    /// <summary>A claimed task has just become the viewer's, so Mine is stale.</summary>
+    private async Task RefreshInboxAsync()
+    {
+        if (_inbox is not null)
+        {
+            await _inbox.RefreshAsync();
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
