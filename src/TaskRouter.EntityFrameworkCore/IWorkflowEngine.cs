@@ -159,6 +159,14 @@ public interface IWorkflowEngine
         IReadOnlyList<string> branchKeys,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Every open task, whoever holds it, oldest first, for the workload view. "Open" means
+    /// exactly what it means in <see cref="GetOpenTasksForActorAsync"/>, because both share one
+    /// query. Unfiltered by scope: the engine cannot know what a subject belongs to, so the
+    /// caller filters.
+    /// </summary>
+    Task<Result<IReadOnlyList<InboxTaskSnapshot>>> GetOpenTasksAsync(CancellationToken ct = default);
+
     /// <summary>Forks a task into parallel branches, one per branch key.</summary>
     Task<Result<ForkResult>> ForkTaskAsync(
         int taskId,
