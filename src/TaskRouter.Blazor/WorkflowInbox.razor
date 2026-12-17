@@ -193,6 +193,10 @@
         }
 
         _loadedFor = ActorId;
+
+        // The section list belongs to one actor; LoadAsync refetches it once this is empty.
+        _units = [];
+        _selectedUnits = [];
         await LoadAsync();
     }
 
@@ -217,6 +221,7 @@
             return;
         }
 
+        var actor = ActorId;
         await _gate.WaitAsync();
         try
         {
@@ -225,9 +230,19 @@
 
             if (_units.Count == 0)
             {
-                // Once per actor. The list is an org chart, which does not change while
-                // somebody reads their inbox, and this runs after every refresh.
-                _units = await Client.GetOrgUnitsAsync(ActorId);
+                // Once per actor (OnParametersSetAsync empties the list when the actor
+                // changes). The list is an org chart, which does not change while somebody
+                // reads their inbox, and this runs after every refresh.
+                var units = await Client.GetOrgUnitsAsync(actor);
+
+                // A load that began for the previous actor must not repopulate the list
+                // the actor change just emptied; the newer load is queued behind this one.
+                if (actor != ActorId)
+                {
+                    return;
+                }
+
+                _units = units;
                 _selectedUnits = [.. _units.Where(u => u.IsMine).Select(u => u.Key)];
             }
 
