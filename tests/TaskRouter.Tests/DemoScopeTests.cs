@@ -29,7 +29,7 @@ public class DemoScopeTests
         var scopes = await directory.GetScopesForAsync("user-worker-c200");
 
         CollectionAssert.AreEqual(
-            new[] { "CVN-74 Availability", "DDG-51 Overhaul" },
+            new[] { "Project Alpha", "Project Beta" },
             scopes.Select(s => s.DisplayName).ToArray());
         Assert.IsEmpty(await directory.GetScopesForAsync("user-unassigned"));
     }
@@ -38,7 +38,7 @@ public class DemoScopeTests
     public async Task Scopes_are_named_and_ordered_by_name()
     {
         var scopes = await new DemoDirectory(_host.Db).GetScopesForAsync("user-division-head");
-        var names = new[] { "CVN-74 Availability", "DDG-51 Overhaul", "Shore Facilities" };
+        var names = new[] { "Facilities", "Project Alpha", "Project Beta" };
 
         CollectionAssert.AreEqual(names, scopes.Select(s => s.DisplayName).ToArray());
 
@@ -52,7 +52,7 @@ public class DemoScopeTests
     public async Task Groups_are_seeded_into_a_database_seeded_before_memberships_existed()
     {
         var removable = await _host.Db.Groups
-            .Where(g => g.Name == "DDG-51 Overhaul" || g.Name == "Shore Facilities")
+            .Where(g => g.Name == "Project Beta" || g.Name == "Facilities")
             .ToListAsync();
         var groupsBefore = await _host.Db.Groups.CountAsync();
         var membershipsBefore = await _host.Db.PersonGroups.CountAsync();
@@ -66,8 +66,8 @@ public class DemoScopeTests
 
         Assert.AreEqual(membershipsBefore, await _host.Db.PersonGroups.CountAsync());
         Assert.AreEqual(groupsBefore, await _host.Db.Groups.CountAsync());
-        Assert.IsTrue(await _host.Db.Groups.AnyAsync(g => g.Name == "DDG-51 Overhaul"));
-        Assert.IsTrue(await _host.Db.Groups.AnyAsync(g => g.Name == "Shore Facilities"));
+        Assert.IsTrue(await _host.Db.Groups.AnyAsync(g => g.Name == "Project Beta"));
+        Assert.IsTrue(await _host.Db.Groups.AnyAsync(g => g.Name == "Facilities"));
     }
 
     [TestMethod]

@@ -1031,7 +1031,7 @@ Expected: three files change: `*_PersonGroups.cs`, `*_PersonGroups.Designer.cs`,
             return;
         }
 
-        foreach (var name in new[] { "CVN-74 Availability", "DDG-51 Overhaul", "Shore Facilities" })
+        foreach (var name in new[] { "Project Alpha", "Project Beta", "Facilities" })
         {
             if (!await db.Groups.AnyAsync(g => g.Name == name, ct).ConfigureAwait(false))
             {
@@ -1042,28 +1042,28 @@ Expected: three files change: `*_PersonGroups.cs`, `*_PersonGroups.Designer.cs`,
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var id = await db.Groups.ToDictionaryAsync(g => g.Name, g => g.Id, ct).ConfigureAwait(false);
-        int cvn = id["CVN-74 Availability"], ddg = id["DDG-51 Overhaul"], shore = id["Shore Facilities"];
+        int alpha = id["Project Alpha"], beta = id["Project Beta"], facilities = id["Facilities"];
 
         db.PersonGroups.AddRange(
-            new PersonGroup { ActorId = "user-originator", GroupId = cvn },
-            new PersonGroup { ActorId = "user-originator", GroupId = ddg },
-            new PersonGroup { ActorId = "user-division-head", GroupId = cvn },
-            new PersonGroup { ActorId = "user-division-head", GroupId = ddg },
-            new PersonGroup { ActorId = "user-division-head", GroupId = shore },
-            new PersonGroup { ActorId = "user-lead-c100", GroupId = cvn },
-            new PersonGroup { ActorId = "user-worker-c100", GroupId = cvn },
-            new PersonGroup { ActorId = "user-lead-c200", GroupId = ddg },
-            new PersonGroup { ActorId = "user-worker-c200", GroupId = cvn },
-            new PersonGroup { ActorId = "user-worker-c200", GroupId = ddg },
-            new PersonGroup { ActorId = "user-lead-c300", GroupId = ddg },
-            new PersonGroup { ActorId = "user-worker-c300", GroupId = shore });
+            new PersonGroup { ActorId = "user-originator", GroupId = alpha },
+            new PersonGroup { ActorId = "user-originator", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = alpha },
+            new PersonGroup { ActorId = "user-division-head", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = facilities },
+            new PersonGroup { ActorId = "user-lead-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-lead-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-lead-c300", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c300", GroupId = facilities });
             // user-unassigned: deliberately in no group.
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 ```
 
-Find where `SeedOrgAsync(db, ct)` is called (`grep -n "SeedOrgAsync(" samples/DemoDocuments.Server/Workflow/DemoWorkflowSeeder.cs`) and add `await SeedGroupsAsync(db, ct).ConfigureAwait(false);` on the line after it. Leave the existing `db.Groups.Add(new Group { Name = "CVN-74 Availability" });` in `SeedOrgAsync` as it is; `SeedGroupsAsync` skips names that already exist.
+Find where `SeedOrgAsync(db, ct)` is called (`grep -n "SeedOrgAsync(" samples/DemoDocuments.Server/Workflow/DemoWorkflowSeeder.cs`) and add `await SeedGroupsAsync(db, ct).ConfigureAwait(false);` on the line after it. Leave the existing `db.Groups.Add(new Group { Name = "Project Alpha" });` in `SeedOrgAsync` as it is; `SeedGroupsAsync` skips names that already exist.
 
 - [ ] **Step 6: Answer the seams.** In `HostAdapters.cs`, inside `DemoDirectory`, after `GetAssignmentForAsync`:
 
@@ -1869,12 +1869,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Run: `dotnet test tests/TaskRouter.Tests 2>&1 | tail -5`
 Expected: `Failed: 0`. Write down the totals for the summary.
 
-- [ ] **Step 2: Run the demo.** Use the `run` skill, or `dotnet run --project samples/DemoDocuments.Server`. With the API, create two documents in "CVN-74 Availability" and start their workflows. The demo's README or `Program.cs` endpoints show the requests; the create endpoint now defaults `GroupId` to the first group. Reassign one entry task to `user-lead-c100`, and make the other unclaimed in `C200` (reassign it with an empty actor and org unit `C200`).
+- [ ] **Step 2: Run the demo.** Use the `run` skill, or `dotnet run --project samples/DemoDocuments.Server`. With the API, create two documents in "Project Alpha" and start their workflows. The demo's README or `Program.cs` endpoints show the requests; the create endpoint now defaults `GroupId` to the first group. Reassign one entry task to `user-lead-c100`, and make the other unclaimed in `C200` (reassign it with an empty actor and org unit `C200`).
 
-- [ ] **Step 3: Check by eye, as `user-worker-c200`** (in CVN-74 and DDG-51). Use the browser tools if available, and take screenshots:
+- [ ] **Step 3: Check by eye, as `user-worker-c200`** (in Project Alpha and Project Beta). Use the browser tools if available, and take screenshots:
   - The **Mine** tab is unchanged from before. It still shows the unclaimed C200 task.
-  - **My groups** lists "CVN-74 Availability" and "DDG-51 Overhaul" in name order. DDG shows "0 open · Nothing open."
-  - CVN-74 shows both tasks. The chips read `Unclaimed 1`, `Alex Section Lead (Electrical) 1`. Clicking a chip filters, and clicking it again clears.
+  - **My groups** lists "Project Alpha" and "Project Beta" in name order. Project Beta shows "0 open · Nothing open."
+  - Project Alpha shows both tasks. The chips read `Unclaimed 1`, `Alex Section Lead (Electrical) 1`. Clicking a chip filters, and clicking it again clears.
   - **Take it** on the unclaimed row: it moves to "You", the Mine tab refreshes, and the counts update.
   - **Reassign** opens the dialog. Saving moves the task.
   - As `user-unassigned`, the tab shows "You aren't in any groups."

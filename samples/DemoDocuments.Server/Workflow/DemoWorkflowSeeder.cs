@@ -503,7 +503,7 @@ public static class DemoWorkflowSeeder
             return;
         }
 
-        foreach (var name in new[] { "CVN-74 Availability", "DDG-51 Overhaul", "Shore Facilities" })
+        foreach (var name in new[] { "Project Alpha", "Project Beta", "Facilities" })
         {
             if (!await db.Groups.AnyAsync(g => g.Name == name, ct).ConfigureAwait(false))
             {
@@ -514,22 +514,22 @@ public static class DemoWorkflowSeeder
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var id = await db.Groups.ToDictionaryAsync(g => g.Name, g => g.Id, ct).ConfigureAwait(false);
-        int cvn = id["CVN-74 Availability"], ddg = id["DDG-51 Overhaul"], shore = id["Shore Facilities"];
+        int alpha = id["Project Alpha"], beta = id["Project Beta"], facilities = id["Facilities"];
 
         // user-unassigned: deliberately in no group.
         db.PersonGroups.AddRange(
-            new PersonGroup { ActorId = "user-originator", GroupId = cvn },
-            new PersonGroup { ActorId = "user-originator", GroupId = ddg },
-            new PersonGroup { ActorId = "user-division-head", GroupId = cvn },
-            new PersonGroup { ActorId = "user-division-head", GroupId = ddg },
-            new PersonGroup { ActorId = "user-division-head", GroupId = shore },
-            new PersonGroup { ActorId = "user-lead-c100", GroupId = cvn },
-            new PersonGroup { ActorId = "user-worker-c100", GroupId = cvn },
-            new PersonGroup { ActorId = "user-lead-c200", GroupId = ddg },
-            new PersonGroup { ActorId = "user-worker-c200", GroupId = cvn },
-            new PersonGroup { ActorId = "user-worker-c200", GroupId = ddg },
-            new PersonGroup { ActorId = "user-lead-c300", GroupId = ddg },
-            new PersonGroup { ActorId = "user-worker-c300", GroupId = shore });
+            new PersonGroup { ActorId = "user-originator", GroupId = alpha },
+            new PersonGroup { ActorId = "user-originator", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = alpha },
+            new PersonGroup { ActorId = "user-division-head", GroupId = beta },
+            new PersonGroup { ActorId = "user-division-head", GroupId = facilities },
+            new PersonGroup { ActorId = "user-lead-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c100", GroupId = alpha },
+            new PersonGroup { ActorId = "user-lead-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = alpha },
+            new PersonGroup { ActorId = "user-worker-c200", GroupId = beta },
+            new PersonGroup { ActorId = "user-lead-c300", GroupId = beta },
+            new PersonGroup { ActorId = "user-worker-c300", GroupId = facilities });
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
@@ -543,7 +543,7 @@ public static class DemoWorkflowSeeder
 
         var division = new Division { Name = "Engineering Division", DivisionHeadActorId = "user-division-head" };
         db.Divisions.Add(division);
-        db.Groups.Add(new Group { Name = "CVN-74 Availability" });
+        db.Groups.Add(new Group { Name = "Project Alpha" });
 
         db.Sections.AddRange(
             new Section { Code = "C100", Name = "Electrical", SectionLeadActorId = "user-lead-c100", Division = division },
