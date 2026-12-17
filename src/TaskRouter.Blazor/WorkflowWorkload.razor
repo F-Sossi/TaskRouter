@@ -1,0 +1,342 @@
+@using TaskRouter.Core.Runner
+@implements IDisposable
+
+@inject IWorkflowInboxClient Inbox
+@inject IWorkflowRunnerClient Runner
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+
+@*
+    Every open task on the documents in the viewer's groups, and who holds it.
+
+    The companion of WorkflowInbox, not a replacement: the inbox is "what is waiting on me",
+    this is "what is going on in the work I share". A host puts the two side by side, usually
+    as tabs. Each stands alone.
+
+    Actions go through IWorkflowRunnerClient.ReassignAsync, so the host's ReassignTask policy
+    decides who may claim or reassign. Buttons are not hidden in advance, because there is no
+    "may I?" query; a refusal shows as an error, as it does in the runner.
+*@
+
+<MudStack Spacing="3">
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true"
+                  ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+            @_error
+        </MudAlert>
+    }
+
+    @if (_loading)
+    {
+        <MudProgressCircular Indeterminate="true" />
+    }
+    else if (_loadFailed)
+    {
+        @* The alert above says why. No list: an empty one would claim nobody has work. *@
+    }
+    else if (_view.Scopes.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">You aren't in any groups.</MudAlert>
+    }
+    else
+    {
+        <MudExpansionPanels MultiExpansion="true" Elevation="1">
+            @foreach (var scope in _view.Scopes)
+            {
+                var rows = RowsIn(scope.Key);
+                var filter = _filters.GetValueOrDefault(scope.Key);
+                var shown = filter is null ? rows : rows.Where(r => HolderKey(r) == filter).ToList();
+
+                <MudExpansionPanel Expanded="true">
+                    <TitleContent>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.subtitle1">@scope.DisplayName</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Summary(rows)</MudText>
+                        </MudStack>
+                    </TitleContent>
+                    <ChildContent>
+                        @if (rows.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Nothing open.</MudText>
+                        }
+                        else
+                        {
+                            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" Class="mb-2">
+                                @foreach (var holder in Holders(rows))
+                                {
+                                    <MudChip T="string" Size="Size.Small"
+                                             Color="@(holder.Key == UnclaimedKey ? Color.Warning : Color.Default)"
+                                             Variant="@(filter == holder.Key ? Variant.Filled : Variant.Outlined)"
+                                             OnClick="@(() => ToggleFilter(scope.Key, holder.Key))">
+                                        @holder.Label @holder.Count
+                                    </MudChip>
+                                }
+                            </MudStack>
+
+                            <MudTable Items="shown" Dense="true" Hover="true" Elevation="0"
+                                      AllowUnsorted="false" T="WorkloadItem">
+                                <HeaderContent>
+                                    <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => i.TaskLabel))" T="WorkloadItem">Task</MudTableSortLabel></MudTh>
+                                    <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => i.SubjectLabel))" T="WorkloadItem">Document</MudTableSortLabel></MudTh>
+                                    <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => i.AssigneeName ?? ""))" T="WorkloadItem">Assignee</MudTableSortLabel></MudTh>
+                                    @* (Created, TaskId), as in WorkflowInbox: Created alone is not a
+                                       total order, and rows would reshuffle between refreshes. *@
+                                    <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => (i.Created, i.TaskId)))" T="WorkloadItem"
+                                                              InitialDirection="SortDirection.Ascending">Waiting</MudTableSortLabel></MudTh>
+                                    <MudTh><MudTableSortLabel SortBy="@(new Func<WorkloadItem, object?>(i => (i.DueDate ?? DateTime.MaxValue, i.TaskId)))" T="WorkloadItem">Due</MudTableSortLabel></MudTh>
+                                    @if (AllowActions)
+                                    {
+                                        <MudTh />
+                                    }
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Task">
+                                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                            <MudLink Href="@Link(context.SubjectUrl)" Underline="Underline.Hover"
+                                                     Disabled="@string.IsNullOrEmpty(context.SubjectUrl)">
+                                                @context.TaskLabel
+                                            </MudLink>
+                                            @if (context.IsBlocked)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                         title="Waiting on a sub-workflow. Open it to see what.">Blocked</MudChip>
+                                            }
+                                        </MudStack>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.WorkflowName</MudText>
+                                    </MudTd>
+                                    <MudTd DataLabel="Document">
+                                        <MudText Typo="Typo.body2">@context.SubjectLabel</MudText>
+                                        @if (!string.IsNullOrWhiteSpace(context.SubjectSubtitle))
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.SubjectSubtitle</MudText>
+                                        }
+                                    </MudTd>
+                                    <MudTd DataLabel="Assignee">
+                                        @if (context.IsUnclaimed)
+                                        {
+                                            <MudText Typo="Typo.body2" Color="Color.Warning">
+                                                Unclaimed@(UnitSuffix(context))
+                                            </MudText>
+                                        }
+                                        else
+                                        {
+                                            @(context.AssignedToActorId == ActorId ? "You" : context.AssigneeName)
+                                        }
+                                    </MudTd>
+                                    <MudTd DataLabel="Waiting">@InboxFormat.Waited(context.Created)</MudTd>
+                                    <MudTd DataLabel="Due">
+                                        <MudText Typo="Typo.body2"
+                                                 Color="@(context.DueDate is { } due && due < DateTime.UtcNow ? Color.Error : Color.Default)">
+                                            @InboxFormat.DueCell(context.DueDate, context.OverdueFiredAt)
+                                        </MudText>
+                                    </MudTd>
+                                    @if (AllowActions)
+                                    {
+                                        <MudTd>
+                                            <MudStack Row="true" Spacing="1" Justify="Justify.FlexEnd">
+                                                @if (context.IsUnclaimed)
+                                                {
+                                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                                               Disabled="@_busy" OnClick="@(() => TakeAsync(context))">Take it</MudButton>
+                                                }
+                                                <MudTooltip Text="Reassign">
+                                                    <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small"
+                                                                   Disabled="@_busy" OnClick="@(() => ReassignAsync(context))" />
+                                                </MudTooltip>
+                                            </MudStack>
+                                        </MudTd>
+                                    }
+                                </RowTemplate>
+                            </MudTable>
+                        }
+                    </ChildContent>
+                </MudExpansionPanel>
+            }
+        </MudExpansionPanels>
+    }
+</MudStack>
+
+@code {
+    /// <summary>Whose groups to show. A host with authentication passes the signed-in user.</summary>
+    [Parameter, EditorRequired] public string ActorId { get; set; } = string.Empty;
+
+    /// <summary>Raised with the open-row count after every load, so a host can badge a tab.</summary>
+    [Parameter] public EventCallback<int> OnCountChanged { get; set; }
+
+    /// <summary>Raised after a successful claim or reassign. A host refreshes its inbox from
+    /// this, because a claimed task has just become the viewer's.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    /// <summary>False draws no action column, for a read-only report.</summary>
+    [Parameter] public bool AllowActions { get; set; } = true;
+
+    /// <summary>The chip and filter key for unclaimed rows. Empty, because the engine refuses
+    /// a blank actor id, so no real holder can collide with it.</summary>
+    private const string UnclaimedKey = "";
+
+    private WorkloadView _view = new([], []);
+    private readonly Dictionary<string, string> _filters = new(StringComparer.Ordinal);
+    private string? _error;
+    private bool _loading = true;
+    private bool _loadFailed;
+    private bool _busy;
+    private string _loadedFor = string.Empty;
+
+    /// <summary>One load at a time, for the same reason as WorkflowInbox: two concurrent loads
+    /// against an EF DbContext throw.</summary>
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>The runner's reassign dialog size, so the dialog looks the same from both.</summary>
+    private static readonly DialogOptions SmallDialog =
+        new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == ActorId)
+        {
+            return;
+        }
+
+        _loadedFor = ActorId;
+        _filters.Clear();
+        await LoadAsync();
+    }
+
+    /// <summary>Re-polls. Public so a host can refresh after something elsewhere changes.</summary>
+    public async Task RefreshAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(ActorId))
+        {
+            _view = new([], []);
+            _loading = false;
+            return;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            _loading = true;
+            _loadFailed = false;
+            _view = await Inbox.GetWorkloadAsync(ActorId);
+        }
+        catch (Exception ex)
+        {
+            // Never an empty list in place of an error: "nobody has any work" is a claim.
+            _error = ex.Message;
+            _loadFailed = true;
+            _view = new([], []);
+        }
+        finally
+        {
+            _loading = false;
+            _gate.Release();
+        }
+
+        await OnCountChanged.InvokeAsync(_view.Items.Count);
+    }
+
+    private List<WorkloadItem> RowsIn(string scopeKey) =>
+        [.. _view.Items.Where(i => i.ScopeKey == scopeKey)];
+
+    private static string HolderKey(WorkloadItem item) => item.AssignedToActorId ?? UnclaimedKey;
+
+    private static string Summary(IReadOnlyCollection<WorkloadItem> rows)
+    {
+        var unclaimed = rows.Count(r => r.IsUnclaimed);
+        var overdue = rows.Count(r => r.DueDate is { } due && due < DateTime.UtcNow);
+
+        return $"{rows.Count} open · {unclaimed} unclaimed · {overdue} overdue";
+    }
+
+    private sealed record Holder(string Key, string Label, int Count);
+
+    /// <summary>Unclaimed first, then by how much each person holds, then by name.</summary>
+    private IEnumerable<Holder> Holders(IEnumerable<WorkloadItem> rows) =>
+        rows.GroupBy(HolderKey)
+            .Select(g => new Holder(
+                g.Key,
+                g.Key == UnclaimedKey ? "Unclaimed"
+                    : g.Key == ActorId ? "You"
+                    : g.First().AssigneeName ?? g.Key,
+                g.Count()))
+            .OrderBy(h => h.Key == UnclaimedKey ? 0 : 1)
+            .ThenByDescending(h => h.Count)
+            .ThenBy(h => h.Label, StringComparer.OrdinalIgnoreCase);
+
+    private void ToggleFilter(string scopeKey, string holderKey)
+    {
+        if (_filters.GetValueOrDefault(scopeKey) == holderKey)
+        {
+            _filters.Remove(scopeKey);
+        }
+        else
+        {
+            _filters[scopeKey] = holderKey;
+        }
+    }
+
+    private static string UnitSuffix(WorkloadItem item) =>
+        (item.BranchLabel ?? item.BranchKey) is { } unit ? $" · {unit}" : string.Empty;
+
+    /// <summary>Kept under the app's base, as WorkflowInbox does; see AppRelativeUrl.</summary>
+    private string Link(string subjectUrl) =>
+        AppRelativeUrl.From(subjectUrl, new Uri(Nav.BaseUri).AbsolutePath);
+
+    /// <summary>Claims an unclaimed task for the viewer, leaving its org unit as it is.</summary>
+    private Task TakeAsync(WorkloadItem item) =>
+        PerformAsync(() => Runner.ReassignAsync(
+            item.TaskId, ActorId, item.BranchKey, ActorId, "Taken from the group workload."));
+
+    private async Task ReassignAsync(WorkloadItem item)
+    {
+        var parameters = new DialogParameters<RunnerReassignDialog>
+        {
+            { x => x.TaskLabel, item.TaskLabel },
+            { x => x.Actors, await Runner.GetActorsAsync() },
+            { x => x.OrgUnits, await Runner.GetOrgUnitsAsync() },
+            { x => x.CurrentActorId, item.AssignedToActorId },
+            { x => x.CurrentBranchKey, item.BranchKey }
+        };
+
+        var dialog = await Dialogs.ShowAsync<RunnerReassignDialog>("Reassign task", parameters, SmallDialog);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: WorkflowRunner.ReassignRequest request })
+        {
+            await PerformAsync(() => Runner.ReassignAsync(
+                item.TaskId, request.ActorId, request.BranchKey, ActorId, request.Note));
+        }
+    }
+
+    private async Task PerformAsync(Func<Task<RunnerResult>> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await action();
+
+            if (!result.Success)
+            {
+                _error = result.Error ?? "The change was refused.";
+                return;
+            }
+
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _gate.Dispose();
+}
