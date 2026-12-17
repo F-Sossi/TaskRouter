@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 
 using TaskRouter.AspNetCore;
 using TaskRouter.Core.Abstractions;
+using TaskRouter.Core.Inbox;
 using TaskRouter.Core.Model;
 
 namespace TaskRouter.Tests;
@@ -170,12 +173,15 @@ public class EndpointInboxTests
         var member = await host.Client.SendAsync(
             host.Request(HttpMethod.Get, "/workflow/inbox/workload", "user-worker-c200"));
         Assert.AreEqual(HttpStatusCode.OK, member.StatusCode);
-        StringAssert.Contains(await member.Content.ReadAsStringAsync(), $"\"taskId\":{taskId}");
+        var memberView = await member.Content.ReadFromJsonAsync<WorkloadView>(JsonSerializerOptions.Web);
+        Assert.IsTrue(memberView!.Items.Any(i => i.TaskId == taskId));
 
         // A person in no group does not, even when naming a member in the query string.
         var outsider = await host.Client.SendAsync(
             host.Request(HttpMethod.Get, "/workflow/inbox/workload?actorId=user-worker-c200", "user-unassigned"));
         Assert.AreEqual(HttpStatusCode.OK, outsider.StatusCode);
-        Assert.DoesNotContain($"\"taskId\":{taskId}", await outsider.Content.ReadAsStringAsync());
+        var outsiderView = await outsider.Content.ReadFromJsonAsync<WorkloadView>(JsonSerializerOptions.Web);
+        Assert.IsEmpty(outsiderView!.Scopes);
+        Assert.IsEmpty(outsiderView.Items);
     }
 }

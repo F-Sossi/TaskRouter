@@ -262,10 +262,15 @@ public class HttpRunnerClientTests
 
         var view = await inbox.GetWorkloadAsync(_actor);
 
-        Assert.IsTrue(view.Scopes.Any(s => s.Key == groupId.ToString()));
+        var groupName = await _host.Db.Groups.Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync();
+        Assert.AreEqual(groupName, view.Scopes.Single(s => s.Key == groupId.ToString()).DisplayName);
         var row = view.Items.Single(i => i.TaskId == run.Tasks.Single().Id);
         Assert.AreEqual("CR-500", row.SubjectLabel);
         Assert.AreEqual(groupId.ToString(), row.ScopeKey);
+        Assert.AreEqual(_actor, row.AssignedToActorId);
+        Assert.IsNotNull(row.AssigneeName);
+        Assert.IsFalse(row.IsUnclaimed);
+        Assert.IsNull(row.DueDate);
     }
 
     [TestMethod]
