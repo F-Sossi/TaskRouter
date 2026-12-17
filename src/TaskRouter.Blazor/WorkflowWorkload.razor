@@ -12,8 +12,10 @@
     this is "what is going on in the work I share". A host puts the two side by side, usually
     as tabs. Each stands alone.
 
-    Actions go through IWorkflowRunnerClient.ReassignAsync, so the host's ReassignTask policy
-    decides who may claim or reassign. Buttons are not hidden in advance, because there is no
+    Take it goes through IWorkflowRunnerClient.ClaimAsync, so the host's ClaimTask rule decides
+    who may pick up unclaimed work; Reassign goes through ReassignAsync and the ReassignTask
+    rule. They are separate because hosts commonly keep reassignment for managers, and the
+    people Take it is for are not. Buttons are not hidden in advance, because there is no
     "may I?" query; a refusal shows as an error, as it does in the runner.
 *@
 
@@ -329,8 +331,7 @@
         // attributed to whoever clicked.
         var performer = ActorId;
 
-        return PerformAsync(() => Runner.ReassignAsync(
-            item.TaskId, performer, item.BranchKey, performer, "Taken from the group workload."));
+        return PerformAsync(() => Runner.ClaimAsync(item.TaskId, performer));
     }
 
     private async Task ReassignAsync(WorkloadItem item)

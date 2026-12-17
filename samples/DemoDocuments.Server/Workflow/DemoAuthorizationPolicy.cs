@@ -12,7 +12,8 @@ namespace DemoDocuments.Server.Workflow;
 /// <see cref="IWorkflowAuthorizationPolicy"/> seam.
 ///
 /// It splits <b>doing</b> the work from <b>managing</b> it. Completing a task, editing its
-/// notes and hanging work off it are for the person who has it; cancelling, reassigning,
+/// notes, hanging work off it and claiming it from the section are for the person who has
+/// it (or could take it); cancelling, reassigning,
 /// forking and unwinding it are for the person above them. That split is why the seam
 /// takes an operation rather than answering one question — a policy that ignored its first
 /// argument would suggest the enum was unnecessary.
@@ -63,6 +64,9 @@ public sealed class DemoAuthorizationPolicy(DemoDbContext db) : IWorkflowAuthori
             // The trigger runs as whoever completed the step, so "may they do this task"
             // is the question. A host wanting field-level rules reads context.Fields.
             or WorkflowOperation.UpdateSubjectFields
+            // Picking up unclaimed work in your own section. DoingAsync already allows
+            // "anyone in the section when nobody has claimed it", which is exactly a claim.
+            or WorkflowOperation.ClaimTask
                 => await DoingAsync(person, task, ct).ConfigureAwait(false),
 
             WorkflowOperation.CancelTask

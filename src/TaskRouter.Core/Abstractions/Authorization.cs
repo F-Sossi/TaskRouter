@@ -66,6 +66,20 @@ public enum WorkflowOperation
     /// <see cref="WorkflowAuthorizationContext.Fields"/> say what is being written.
     /// </summary>
     UpdateSubjectFields,
+
+    /// <summary>
+    /// Taking an unclaimed task for yourself: one with a branch but no actor, which the
+    /// caller becomes the holder of. The branch stays where it was.
+    ///
+    /// <para>Its own operation, for the same reason <see cref="PreAssignTask"/> is: a host
+    /// wants a different rule. Claiming is doing your own work; <see cref="ReassignTask"/> is
+    /// directing someone else's. A host that keeps reassignment for managers would otherwise
+    /// stop its employees picking work up, and its policy could not tell a self-claim from
+    /// handing work to somebody else, because the context does not carry the target.</para>
+    ///
+    /// <para>Appended, not inserted. These values are persisted by hosts.</para>
+    /// </summary>
+    ClaimTask,
 }
 
 /// <summary>

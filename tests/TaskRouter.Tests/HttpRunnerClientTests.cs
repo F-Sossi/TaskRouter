@@ -140,6 +140,25 @@ public class HttpRunnerClientTests
     }
 
     [TestMethod]
+    public async Task Claiming_goes_over_the_wire_and_sticks()
+    {
+        await _host.Db.WorkflowTasks.Where(t => t.Id == _taskId).ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.AssignedToActorId, (string?)null)
+            .SetProperty(t => t.AssignedBranchKey, "C100"));
+
+        var claimed = await _client.ClaimAsync(_taskId, _actor);
+        Assert.IsTrue(claimed.Success, claimed.Error);
+
+        var task = (await _client.GetRunAsync(_runId, _actor))!.Tasks.Single(t => t.Id == _taskId);
+        Assert.AreEqual(_actor, task.AssignedToActorId, "The claim reported success but the task did not move.");
+        Assert.AreEqual("C100", task.AssignedBranchKey);
+
+        var again = await _client.ClaimAsync(_taskId, _actor);
+        Assert.IsFalse(again.Success, "A held task cannot be claimed, over the wire as in process.");
+        Assert.IsNotNull(again.Error);
+    }
+
+    [TestMethod]
     public async Task A_transport_failure_is_a_failed_result_rather_than_an_exception()
     {
         // "The server said no" and "the server could not be reached" are the same thing to

@@ -756,6 +756,10 @@ public sealed class EfWorkflowRunnerClient(
         Flatten(await engine.ReassignTaskAsync(
             taskId, new WorkflowAssignment(toActorId, toBranchKey), actorId, note, ct).ConfigureAwait(false));
 
+    public async Task<RunnerResult> ClaimAsync(
+        int taskId, string actorId, CancellationToken ct = default) =>
+        Flatten(await engine.ClaimTaskAsync(taskId, actorId, ct).ConfigureAwait(false));
+
     public async Task<RunnerResult> UpdateNotesAsync(
         int taskId, string? notes, string actorId, CancellationToken ct = default) =>
         Flatten(await engine.UpdateTaskNotesAsync(taskId, notes, actorId, ct).ConfigureAwait(false));

@@ -107,6 +107,24 @@ public interface IWorkflowEngine
         CancellationToken ct = default);
 
     /// <summary>
+    /// Takes an unclaimed task for <paramref name="actorId"/>: the task becomes theirs and
+    /// keeps its branch. Fails if the task is not open, or somebody already holds it.
+    ///
+    /// <para>Not a reassignment to yourself. It is gated as
+    /// <see cref="WorkflowOperation.ClaimTask"/>, so a host can let anyone in a group pick
+    /// work up while keeping <see cref="WorkflowOperation.ReassignTask"/> for managers.</para>
+    ///
+    /// <para><b>Two claims at once have one winner.</b> A group workload shows the same
+    /// unclaimed task to everyone in the group, so two people clicking together is the
+    /// ordinary case. The write only lands while the row is still open and unclaimed, and
+    /// the loser is told it was already claimed.</para>
+    /// </summary>
+    Task<Result<Unit>> ClaimTaskAsync(
+        int taskId,
+        string actorId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Abandons a run: every open task cancelled, the run marked
     /// <see cref="WorkflowRunStatus.Cancelled"/>.
     ///
