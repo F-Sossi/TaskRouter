@@ -137,10 +137,19 @@ public sealed record WorkloadView(IReadOnlyList<ScopeOption> Scopes, IReadOnlyLi
 /// <summary>
 /// One row of the workload. The same reading of a task as <see cref="InboxItem"/>, plus which
 /// scope its subject is in and who holds it. A separate record because the two views answer
-/// different questions, and this record is a seam a host may construct positionally.
+/// different questions, and this record is a seam a host may construct positionally, so
+/// any field added later must be appended with a default.
 /// </summary>
 /// <param name="AssigneeName">The holder's display name, or their raw actor id if the
-/// directory cannot name them. Null when unclaimed.</param>
+/// directory cannot name them, so <c>AssigneeName == AssignedToActorId</c> means "unnamed".
+/// Null when unclaimed. This differs deliberately from <c>BranchLabel</c>, which is null
+/// when unknown, to match <see cref="InboxItem"/>.</param>
+/// <param name="Created">When the task was created, in <b>UTC</b>, as on
+/// <see cref="InboxItem"/>; compare against <see cref="DateTime.UtcNow"/>.</param>
+/// <param name="DueDate">When the task is due, in <b>UTC</b>, or null; as on
+/// <see cref="InboxItem"/>.</param>
+/// <param name="OverdueFiredAt">When an escalation was raised, in <b>UTC</b>, or null; as on
+/// <see cref="InboxItem"/>.</param>
 public sealed record WorkloadItem(
     int TaskId,
     string TaskLabel,

@@ -154,6 +154,10 @@ public sealed class EfWorkflowInboxClient(
             return new WorkloadView([], []);
         }
 
+        // A directory listing the same key twice would otherwise render that scope twice.
+        // First wins, so the host's order is kept.
+        scopes = [.. scopes.DistinctBy(s => s.Key, StringComparer.Ordinal)];
+
         var allowed = scopes.Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
 
         var rows = (await engine.GetOpenTasksAsync(ct).ConfigureAwait(false)).Unwrap();
@@ -235,7 +239,7 @@ public sealed class EfWorkflowInboxClient(
                 labels[option.Key] = option.DisplayName;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "The directory failed; org units will show raw keys.");
         }
@@ -273,7 +277,7 @@ public sealed class EfWorkflowInboxClient(
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "The directory failed; workload holders will show raw ids.");
         }

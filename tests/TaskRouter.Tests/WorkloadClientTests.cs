@@ -37,7 +37,13 @@ public class WorkloadClientTests
     {
         public bool ThrowOnScopes { get; init; }
         public bool ThrowOnActors { get; init; }
-        public Dictionary<string, string> Names { get; } = new() { ["user-a"] = "Avery A" };
+        public bool ThrowOnLookup { get; init; }
+
+        /// <summary>What the actor list returns.</summary>
+        public Dictionary<string, string> ListedNames { get; init; } = new() { ["user-a"] = "Avery A" };
+
+        /// <summary>What a single-id lookup returns; includes the listed names.</summary>
+        public Dictionary<string, string> LookupNames { get; init; } = [];
 
         public Task<IReadOnlyList<ScopeOption>> GetScopesForAsync(string actorId, CancellationToken ct = default) =>
             ThrowOnScopes
@@ -45,13 +51,17 @@ public class WorkloadClientTests
                 : Task.FromResult(scopes);
 
         public Task<string?> GetDisplayNameAsync(string actorId, CancellationToken ct = default) =>
-            Task.FromResult(Names.TryGetValue(actorId, out var n) ? n : null);
+            ThrowOnLookup
+                ? throw new InvalidOperationException("Directory down.")
+                : Task.FromResult(
+                    LookupNames.TryGetValue(actorId, out var n) ? n
+                    : ListedNames.TryGetValue(actorId, out var l) ? l : null);
 
         public Task<IReadOnlyList<ActorOption>> GetActorsAsync(CancellationToken ct = default) =>
             ThrowOnActors
                 ? throw new InvalidOperationException("Directory down.")
                 : Task.FromResult<IReadOnlyList<ActorOption>>(
-                    [.. Names.Select(kv => new ActorOption(kv.Key, kv.Value))]);
+                    [.. ListedNames.Select(kv => new ActorOption(kv.Key, kv.Value))]);
 
         public Task<IReadOnlyList<BranchOption>> GetBranchOptionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<BranchOption>>([new BranchOption("C200", "Mechanical")]);
@@ -63,9 +73,25 @@ public class WorkloadClientTests
             Task.FromResult(WorkflowAssignment.Unassigned);
     }
 
-    /// <summary>Puts each subject id in the scope the map says, or in none.</summary>
-    private sealed class MappedSubjects(Dictionary<string, string?> scopeBySubjectId) : IWorkflowSubjectResolver
+    private static WorkflowSubject Cr(string id) => new("ChangeRequest", id);
+
+    /// <summary>Puts each subject in the scope the map says, or in none. Keyed on the full
+    /// subject, so the type counts as much as the id.</summary>
+    private sealed class MappedSubjects : IWorkflowSubjectResolver
     {
+        private readonly Dictionary<WorkflowSubject, string?> _scopeBySubject;
+
+        private MappedSubjects(Dictionary<WorkflowSubject, string?> scopeBySubject) =>
+            _scopeBySubject = scopeBySubject;
+
+        /// <summary>Keyed on the full subject, for tests where the type matters.</summary>
+        public static MappedSubjects Full(Dictionary<WorkflowSubject, string?> scopeBySubject) =>
+            new(scopeBySubject);
+
+        /// <summary>Shorthand: ids are ChangeRequest subjects.</summary>
+        public MappedSubjects(Dictionary<string, string?> scopeBySubjectId) =>
+            _scopeBySubject = scopeBySubjectId.ToDictionary(kv => Cr(kv.Key), kv => kv.Value);
+
         public bool Throw { get; init; }
 
         public Task<IReadOnlyDictionary<WorkflowSubject, SubjectDescriptor>> ResolveAsync(
@@ -77,11 +103,11 @@ public class WorkloadClientTests
             }
 
             var result = subjects
-                .Where(s => scopeBySubjectId.ContainsKey(s.SubjectId))
+                .Where(s => _scopeBySubject.ContainsKey(s))
                 .ToDictionary(
                     s => s,
                     s => new SubjectDescriptor($"DOC-{s.SubjectId}", null, $"documents/{s.SubjectId}",
-                        scopeBySubjectId[s.SubjectId]));
+                        _scopeBySubject[s]));
 
             return Task.FromResult<IReadOnlyDictionary<WorkflowSubject, SubjectDescriptor>>(result);
         }
@@ -110,7 +136,7 @@ public class WorkloadClientTests
     {
         var held = await StartAsync("1", "user-a");
         var unclaimed = await StartAsync("2", null, "C200");
-        var elsewhere = await StartAsync("3", "user-a");
+        await StartAsync("3", "user-a");
 
         var view = await Client(
             new ScopedDirectory([Alpha]),
@@ -118,7 +144,6 @@ public class WorkloadClientTests
             .GetWorkloadAsync(Viewer);
 
         CollectionAssert.AreEquivalent(new[] { held.Id, unclaimed.Id }, view.Items.Select(i => i.TaskId).ToList());
-        CollectionAssert.DoesNotContain(view.Items.Select(i => i.TaskId).ToList(), elsewhere.Id);
         Assert.AreEqual("G1", view.Items.Single(i => i.TaskId == held.Id).ScopeKey);
     }
 
@@ -159,8 +184,8 @@ public class WorkloadClientTests
             new MappedSubjects(new() { ["1"] = "G1" }) { Throw = true })
             .GetWorkloadAsync(Viewer);
 
-        // The resolver would throw if reached: an empty view with no exception proves the
-        // client stopped before reading tasks or resolving subjects.
+        // The resolver would throw if reached: an empty view with no exception proves
+        // subject resolution was skipped.
         Assert.IsEmpty(view.Scopes);
         Assert.IsEmpty(view.Items);
     }
@@ -228,11 +253,88 @@ public class WorkloadClientTests
         var task = await StartAsync("1", "user-departed");
 
         var view = await Client(
-            new ScopedDirectory([Alpha]) { ThrowOnActors = true },
+            new ScopedDirectory([Alpha])
+            {
+                ThrowOnActors = true,
+                ListedNames = new() { ["user-departed"] = "Dana Departed" },
+            },
             new MappedSubjects(new() { ["1"] = "G1" }))
             .GetWorkloadAsync(Viewer);
 
         Assert.AreEqual("user-departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName,
             "A name is cosmetic: a failed lookup degrades to the id rather than failing the view.");
+    }
+
+    [TestMethod]
+    public async Task A_holder_missing_from_the_list_is_named_by_the_single_lookup()
+    {
+        var task = await StartAsync("1", "user-departed");
+
+        var view = await Client(
+            new ScopedDirectory([Alpha]) { LookupNames = new() { ["user-departed"] = "Dana Departed" } },
+            new MappedSubjects(new() { ["1"] = "G1" }))
+            .GetWorkloadAsync(Viewer);
+
+        Assert.AreEqual("Dana Departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName);
+    }
+
+    [TestMethod]
+    public async Task A_failing_single_lookup_degrades_to_the_raw_id()
+    {
+        var task = await StartAsync("1", "user-departed");
+
+        var view = await Client(
+            new ScopedDirectory([Alpha]) { ThrowOnLookup = true },
+            new MappedSubjects(new() { ["1"] = "G1" }))
+            .GetWorkloadAsync(Viewer);
+
+        Assert.AreEqual("user-departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName);
+    }
+
+    [TestMethod]
+    public async Task Scope_keys_match_case_sensitively()
+    {
+        await StartAsync("1", "user-a");
+
+        var view = await Client(
+            new ScopedDirectory([Alpha]),
+            new MappedSubjects(new() { ["1"] = "g1" }))
+            .GetWorkloadAsync(Viewer);
+
+        Assert.IsEmpty(view.Items);
+    }
+
+    [TestMethod]
+    public async Task A_subject_of_another_type_with_the_same_id_is_not_matched()
+    {
+        await StartAsync("1", "user-a");
+
+        // The engine only asks about real subjects, so this proves the lookup uses the full
+        // subject: the "Other" entry is in the viewer's scope, the real subject is in none.
+        var view = await Client(
+            new ScopedDirectory([Alpha]),
+            MappedSubjects.Full(new()
+            {
+                [new WorkflowSubject("Other", "1")] = "G1",
+                [Cr("1")] = null,
+            }))
+            .GetWorkloadAsync(Viewer);
+
+        Assert.IsEmpty(view.Items);
+    }
+
+    [TestMethod]
+    public async Task A_duplicate_scope_key_is_listed_once_in_the_hosts_order()
+    {
+        await StartAsync("1", "user-a");
+
+        var view = await Client(
+            new ScopedDirectory([Beta, Alpha, new ScopeOption("G2", "Beta again")]),
+            new MappedSubjects(new() { ["1"] = "G1" }))
+            .GetWorkloadAsync(Viewer);
+
+        CollectionAssert.AreEqual(new[] { "G2", "G1" }, view.Scopes.Select(s => s.Key).ToList());
+        Assert.AreEqual("Beta", view.Scopes[0].DisplayName);
+        Assert.HasCount(1, view.Items);
     }
 }
