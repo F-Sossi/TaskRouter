@@ -122,12 +122,12 @@
                     }
                 </MudTd>
                 <MudTd DataLabel="Section">@(context.BranchLabel ?? context.BranchKey ?? "—")</MudTd>
-                <MudTd DataLabel="Waiting">@Waited(context.Created)</MudTd>
+                <MudTd DataLabel="Waiting">@InboxFormat.Waited(context.Created)</MudTd>
                 <MudTd DataLabel="Due">
                     <MudText Typo="Typo.body2"
                              Color="@(context.DueDate is { } due && due < DateTime.UtcNow ? Color.Error : Color.Default)"
                              Class="@(context.DueDate is null && context.OverdueFiredAt is null ? "mud-text-secondary" : "")">
-                        @DueCell(context.DueDate, context.OverdueFiredAt)
+                        @InboxFormat.DueCell(context.DueDate, context.OverdueFiredAt)
                     </MudText>
                 </MudTd>
             </RowTemplate>
@@ -252,68 +252,6 @@
         }
 
         await OnCountChanged.InvokeAsync(_items.Count);
-    }
-
-    /// <summary>How long this has been waiting. Created is UTC, so the comparison must
-    /// be against UtcNow — DateTime.Now compiles and is wrong by the host's offset.</summary>
-    private static string Waited(DateTime created)
-    {
-        var age = DateTime.UtcNow - created;
-
-        return age.TotalDays >= 1 ? $"{(int)age.TotalDays}d"
-            : age.TotalHours >= 1 ? $"{(int)age.TotalHours}h"
-            : $"{Math.Max(1, (int)age.TotalMinutes)}m";
-    }
-
-    /// <summary>
-    /// How long until this is due, or how long it has been overdue. DueDate is UTC, so
-    /// the comparison must be against UtcNow — DateTime.Now compiles and is wrong by the
-    /// host's offset. Same arithmetic as <see cref="Waited"/>, opposite sign.
-    /// </summary>
-    private static string DueIn(DateTime due)
-    {
-        var remaining = due - DateTime.UtcNow;
-
-        if (remaining < TimeSpan.Zero)
-        {
-            var over = remaining.Negate();
-
-            return over.TotalDays >= 1 ? $"{(int)over.TotalDays}d overdue"
-                : over.TotalHours >= 1 ? $"{(int)over.TotalHours}h overdue"
-                : "overdue";
-        }
-
-        return remaining.TotalDays >= 1 ? $"due in {(int)remaining.TotalDays}d"
-            : remaining.TotalHours >= 1 ? $"due in {(int)remaining.TotalHours}h"
-            : $"due in {Math.Max(1, (int)remaining.TotalMinutes)}m";
-    }
-
-    /// <summary>
-    /// The Due cell's text: how long until due or how long overdue, and whether an
-    /// escalation was raised.
-    ///
-    /// One helper rather than a suffix appended in markup, because the two values can
-    /// disagree and only something seeing both can decide what to say.
-    /// <c>OverdueFiredAt</c> is a one-way stamp while the sweep keeps repairing
-    /// <c>DueDate</c> underneath it — a deadline extended after an escalation fired
-    /// leaves a task no longer late but already chased, and a deadline removed entirely
-    /// leaves one with no date at all. Rendering the marker only inside the has-a-date
-    /// branch lost it in that second case.
-    ///
-    /// The marker is deliberately independent of whether the task is currently late: it
-    /// is history, not status. Once somebody has been told, that stays true, and a
-    /// triage list needs to know it whatever the date has since done.
-    /// </summary>
-    private static string DueCell(DateTime? due, DateTime? escalatedAt)
-    {
-        var escalated = escalatedAt is not null;
-
-        if (due is not { } d)
-        {
-            return escalated ? "escalated" : "—";
-        }
-
-        return escalated ? $"{DueIn(d)} · escalated" : DueIn(d);
     }
 
     public void Dispose() => _gate.Dispose();
