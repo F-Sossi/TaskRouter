@@ -1950,3 +1950,74 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 Don't push or publish packages. The user does that once they have reviewed the work.
+
+---
+
+## Addendum (2026-12-16, after the Task 9 browser check)
+
+The browser check found two things this plan did not cover.
+
+1. **Claiming was a reassignment.** "Take it" called `ReassignAsync`, which hosts typically restrict to
+   managers. Ordinary employees, the people the button is for, were refused. The policy also cannot
+   tell a self-claim from handing work to someone else, because the authorization context does not
+   carry the target. Decision: add a separate **ClaimTask** operation (Task 7b).
+2. **The inbox's section picker kept the previous actor's units** after `ActorId` changed, because
+   `_units` is loaded once and never reset. Real hosts never change the signed-in user mid-page, but
+   the demo's "Acting as" picker does, so Mine showed "Nothing is waiting on you" for the wrong
+   sections (Task 8b).
+
+### Task 7b: ClaimTask operation
+
+**Files:** `src/TaskRouter.Core/Abstractions/Authorization.cs`,
+`src/TaskRouter.EntityFrameworkCore/IWorkflowEngine.cs`,
+`src/TaskRouter.EntityFrameworkCore/WorkflowEngine.Queries.cs` (next to `ReassignTaskAsync`),
+`src/TaskRouter.Core/Runner/IWorkflowRunnerClient.cs`,
+`src/TaskRouter.EntityFrameworkCore/Runner/EfWorkflowRunnerClient.cs`,
+`src/TaskRouter.Blazor/Http/HttpWorkflowRunnerClient.cs`, `src/TaskRouter.AspNetCore/RunnerEndpoints.cs`,
+`samples/DemoDocuments.Server/Workflow/DemoAuthorizationPolicy.cs`,
+`src/TaskRouter.Blazor/WorkflowWorkload.razor`, plus tests.
+
+- **The operation.** Append `ClaimTask` to `WorkflowOperation`, at the end, because the values are
+  persisted. Document it as taking an unclaimed task for yourself. It is separate from `ReassignTask`
+  for the same reason `PreAssignTask` is: a host wants a different rule. Claiming is doing your own
+  work; reassigning is directing someone else's.
+- **The engine.** Add `IWorkflowEngine.ClaimTaskAsync(int taskId, string actorId, CancellationToken ct
+  = default)`, returning `Result<Unit>`. Inside `InTransactionAsync`:
+  1. Load the task and authorize `ClaimTask`.
+  2. Require the task to be open (NotStarted or InProgress) and **unclaimed**
+     (`AssignedToActorId == null`). Otherwise fail with "already claimed by someone else" or
+     "not open".
+  3. Set `AssignedToActorId = actorId` and **keep `AssignedBranchKey`**.
+  4. Log "Claimed".
+  5. Fire `TaskAssigned`, as reassign does.
+- **Two claims at once must not both succeed.** Make the write conditional, for example
+  `ExecuteUpdateAsync` with `WHERE Id = @id AND AssignedToActorId IS NULL AND Status IN (open)`, and
+  treat 0 rows as "already claimed". Reload or refresh the tracked entity before firing events. Test
+  it: two claims on one task from two DbContexts, run concurrently, give exactly one success.
+- **The runner client.** Add `IWorkflowRunnerClient.ClaimAsync(int taskId, string actorId,
+  CancellationToken ct = default)`, returning `RunnerResult`. Give it a **default interface
+  implementation** returning `RunnerResult.Failed("Claiming is not supported by this client.")`, so
+  host-written clients keep compiling. Implement it in the EF client and the HTTP client, and add a
+  runner endpoint that takes the actor from the accessor, like the other runner writes.
+- **Authorization defaults.** Check what `AllowAllAuthorizationPolicy` and any test policy do with an
+  unknown operation, and keep that behaviour consistent. In the demo policy, map `ClaimTask` to
+  `DoingAsync`, which already allows "anyone in the section when nobody has claimed it".
+- **The component.** `WorkflowWorkload.TakeAsync` calls `Runner.ClaimAsync(item.TaskId, performer)`.
+  Update the component's header comment: Take it is governed by `ClaimTask`, and Reassign by
+  `ReassignTask`.
+- **Tests.**
+  - Claiming an unclaimed task assigns it to the caller and keeps its branch.
+  - Claiming a held task fails.
+  - Claiming a completed task fails.
+  - Concurrent claims produce exactly one winner.
+  - A policy that denies `ClaimTask` is respected.
+  - HTTP round-trip, and the endpoint ignores a spoofed actor.
+  - Demo policy: a section member may claim unclaimed work in their own section, and may not claim
+    in another section.
+
+### Task 8b: Inbox resets its units on actor change
+
+In `WorkflowInbox.razor`, `OnParametersSetAsync` resets `_units = []` and `_selectedUnits = []`
+when `ActorId` changes, before `LoadAsync`, so the picker and "mine" flags are reloaded for the
+new actor. Check it by hand in the demo: switch "Acting as" from a C100 person to a C200 person,
+and the Sections picker and rows must follow.
