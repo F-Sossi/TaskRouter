@@ -1,8 +1,7 @@
 # Current State — read this first
 
 Snapshot of where the engine stands, so work can resume without re-deriving
-context. Last updated **2026-12-16**: `0.1.0-preview.17`, on branch `feature/group-workload`,
-not yet merged or published — the group workload view. A "My groups" view (`WorkflowWorkload`)
+context. Last updated **2026-12-16**: `0.1.0-preview.17` — the group workload view (not yet published). A "My groups" view (`WorkflowWorkload`)
 shows every open task on the subjects in the scopes a person can see, who holds each one, and
 what nobody has picked up. Scopes come from two new host seams (`GetScopesForAsync`,
 `SubjectDescriptor.ScopeKey`) and the view fails closed. Taking unclaimed work is its own
@@ -85,6 +84,21 @@ nuget.org read-only 503, and by the time that could be retried the tag pointed a
 older than the fixes worth shipping — so the work went out as `preview.3` rather than
 force-pushing a public tag onto different content. The stale tag was deleted from GitHub on
 2026-10-01, so the tags now match the registry: `preview.1`, `preview.3`, `preview.4`.
+
+### `0.1.0-preview.17` — group workload, 2026-12-16
+
+The "My groups" view (`WorkflowWorkload`), the scope seams it reads
+(`IWorkflowActorResolver.GetScopesForAsync`, `SubjectDescriptor.ScopeKey`), and `ClaimTask`, a
+separate operation from reassignment. `EfWorkflowInboxClient` now serializes its calls, and the
+inbox reloads its section list when the actor changes. No migration.
+
+Breaking points, from the README note: a policy that denies unknown operations refuses claiming,
+and one that allows them lets anyone claim any unclaimed task, so add a `ClaimTask` rule;
+`IWorkflowInboxClient` gains `GetWorkloadAsync`; `IWorkflowEngine` gains `GetOpenTasksAsync` and
+`ClaimTaskAsync`; `SubjectDescriptor` gained a parameter (four-part deconstruction);
+`WorkflowInbox` is no longer `IDisposable`. See
+[the spec](docs/superpowers/specs/2026-12-16-group-workload-design.md) and
+[the plan](docs/superpowers/plans/2026-12-16-group-workload.md).
 
 ### `0.1.0-preview.16` — consistency, 2026-10-22
 

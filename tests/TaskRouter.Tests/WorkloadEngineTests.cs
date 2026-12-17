@@ -131,6 +131,30 @@ public class WorkloadEngineTests
     }
 
     [TestMethod]
+    public async Task It_marks_a_task_blocked_by_a_running_blocking_sub_workflow()
+    {
+        var entry = await StartAndGetEntryAsync("1");
+        (await _host.Engine.CompleteTaskAsync(entry.Id, "approved", "user-originator")).Unwrap();
+
+        var parent = await _host.Db.WorkflowTasks.SingleAsync(
+            t => t.WorkflowRunId == entry.WorkflowRunId && t.Status == WorkflowTaskStatus.NotStarted);
+
+        var before = (await _host.Engine.GetOpenTasksAsync()).Unwrap().Single(r => r.TaskId == parent.Id);
+        Assert.IsFalse(before.IsBlocked);
+
+        var subWorkflowId = await _host.Db.WorkflowDefinitions
+            .Where(d => d.IsSubWorkflow).Select(d => d.Id).SingleAsync();
+
+        (await _host.Engine.StartSubWorkflowAsync(
+            parent.Id, subWorkflowId, "user-originator",
+            assignment: new TaskRouter.Core.Abstractions.WorkflowAssignment(
+                "user-worker-c200", "C200"))).Unwrap();
+
+        var after = (await _host.Engine.GetOpenTasksAsync()).Unwrap().Single(r => r.TaskId == parent.Id);
+        Assert.IsTrue(after.IsBlocked, "The parent is waiting on the sub-workflow.");
+    }
+
+    [TestMethod]
     public async Task It_agrees_with_the_inbox_query_on_a_shared_task()
     {
         var task = await StartAndGetEntryAsync("1");

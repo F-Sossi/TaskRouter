@@ -131,8 +131,10 @@ Scopes are usually permissions, so this view **fails closed**:
 
 Step 2 reads every open task in the system on each load. That suits deployments with hundreds
 to low thousands of open tasks. The upgrade path, if it is ever needed, is to store a
-`ScopeKey` on `WorkflowRun` at start, index it, and filter in SQL. The seams above would not
-change; only the inside of `GetWorkloadAsync` would. It is not built now because it needs a
+`ScopeKey` on `WorkflowRun` at start, index it, and filter in SQL. The client-facing seams above
+(`GetWorkloadAsync`, the directory and the resolver) would not change, but filtering in SQL needs
+a filtered read on `IWorkflowEngine`: a new member, and so breaking for anyone implementing the
+engine themselves. It is not built now because it needs a
 migration and a way to keep the stored value in sync when a subject moves scope.
 
 ## 2. UI

@@ -261,8 +261,10 @@ per operation.
 
 **Scale.** The client reads every open task and filters after resolving subjects. That suits
 hundreds to low thousands of open tasks. If that ever stops being true, store the scope key on
-the run at start, index it, and filter in SQL. The seams do not change, but the stored value then
-has to be kept in step when a subject moves scope, which is why it is not done now.
+the run at start, index it, and filter in SQL. The client-facing seams (`IWorkflowInboxClient.GetWorkloadAsync`, the directory
+and the resolver) do not change, but filtering in SQL needs a filtered read on `IWorkflowEngine`.
+That is a new member, so it breaks anyone implementing the engine themselves. The stored value
+also has to be kept in step when a subject moves scope. That is why it is not done now.
 
 ### Triggers have dispatch modes and an outbox
 

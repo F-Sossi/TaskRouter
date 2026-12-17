@@ -68,8 +68,13 @@ public enum WorkflowOperation
     UpdateSubjectFields,
 
     /// <summary>
-    /// Taking an unclaimed task for yourself: one with a branch but no actor, which the
-    /// caller becomes the holder of. The branch stays where it was.
+    /// Taking an unclaimed task for yourself: one with no actor, which the caller
+    /// becomes the holder of. Its branch, if any, is kept.
+    ///
+    /// <para><b>A policy that allows operations it does not know</b>, including the built-in
+    /// allow-all policy used when none is registered, lets any signed-in user claim any
+    /// unclaimed task by id. Add an explicit rule, for example that the claimant covers the
+    /// task's branch.</para>
     ///
     /// <para>Its own operation, for the same reason <see cref="PreAssignTask"/> is: a host
     /// wants a different rule. Claiming is doing your own work; <see cref="ReassignTask"/> is

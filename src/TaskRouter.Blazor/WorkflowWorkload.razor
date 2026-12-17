@@ -261,7 +261,8 @@
         catch (Exception ex)
         {
             // Never an empty list in place of an error: "nobody has any work" is a claim.
-            _error = ex.Message;
+            // Result.Unwrap wraps the real failure; its own message is boilerplate.
+            _error = ex.InnerException?.Message ?? ex.Message;
             _loadFailed = true;
             _view = new([], []);
         }

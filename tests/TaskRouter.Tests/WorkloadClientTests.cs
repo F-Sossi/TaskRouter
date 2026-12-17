@@ -39,6 +39,7 @@ public class WorkloadClientTests
         /// <summary>Thrown from GetActorsAsync when set.</summary>
         public Exception? ActorsFailure { get; init; }
         public bool ThrowOnLookup { get; init; }
+        public bool ThrowOnBranchOptions { get; init; }
 
         /// <summary>What the actor list returns.</summary>
         public Dictionary<string, string> ListedNames { get; init; } = new() { ["user-a"] = "Avery A" };
@@ -80,7 +81,9 @@ public class WorkloadClientTests
                     [.. ListedNames.Select(kv => new ActorOption(kv.Key, kv.Value))]);
 
         public Task<IReadOnlyList<BranchOption>> GetBranchOptionsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<BranchOption>>([new BranchOption("C200", "Mechanical")]);
+            ThrowOnBranchOptions
+                ? throw new InvalidOperationException("Directory down.")
+                : Task.FromResult<IReadOnlyList<BranchOption>>([new BranchOption("C200", "Mechanical")]);
 
         public Task<IReadOnlyList<string>> GetOrgUnitsForAsync(string actorId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
@@ -286,6 +289,21 @@ public class WorkloadClientTests
         Assert.IsNull(unclaimedRow.AssigneeName);
         Assert.AreEqual("Mechanical", unclaimedRow.BranchLabel);
         Assert.AreEqual("DOC-2", unclaimedRow.SubjectLabel);
+    }
+
+    [TestMethod]
+    public async Task A_failing_branch_lookup_leaves_the_label_null_and_the_view_intact()
+    {
+        var unclaimed = await StartAsync("1", null, "C200");
+
+        var view = await Client(
+            new ScopedDirectory([Alpha]) { ThrowOnBranchOptions = true },
+            new MappedSubjects(new() { ["1"] = "G1" }))
+            .GetWorkloadAsync(Viewer);
+
+        var row = view.Items.Single(i => i.TaskId == unclaimed.Id);
+        Assert.IsNull(row.BranchLabel);
+        Assert.AreEqual("C200", row.BranchKey);
     }
 
     [TestMethod]
