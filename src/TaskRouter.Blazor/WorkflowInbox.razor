@@ -249,8 +249,16 @@
             // Null rather than an empty list when nothing is picked: the seam reads null as
             // "the actor's own units" and an empty list as "no units at all", which would
             // hide every unclaimed row.
-            _items = await Client.GetInboxAsync(
-                ActorId, _selectedUnits.Count == 0 ? null : [.. _selectedUnits]);
+            var items = await Client.GetInboxAsync(
+                actor, _selectedUnits.Count == 0 ? null : [.. _selectedUnits]);
+
+            // The same guard as above: the previous actor's rows must not land after the change.
+            if (actor != ActorId)
+            {
+                return;
+            }
+
+            _items = items;
         }
         catch (Exception ex)
         {
