@@ -51,6 +51,9 @@ public sealed class HttpWorkflowInboxClient(HttpClient http, string prefix = "/w
             ?? throw new HttpRequestException($"{url} returned a null body.");
     }
 
+    public Task<WorkloadView> GetWorkloadAsync(string actorId, CancellationToken ct = default) =>
+        throw new NotSupportedException("Implemented in Task 5.");
+
     public async Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsAsync(
         string actorId, CancellationToken ct = default)
     {

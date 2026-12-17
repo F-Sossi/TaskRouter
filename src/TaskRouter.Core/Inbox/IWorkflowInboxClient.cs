@@ -1,3 +1,5 @@
+using TaskRouter.Core.Abstractions;
+
 namespace TaskRouter.Core.Inbox;
 
 /// <summary>
@@ -43,6 +45,17 @@ public interface IWorkflowInboxClient
     /// </summary>
     Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsAsync(
         string actorId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every open task on a subject in a scope this actor can see, whoever holds it: the
+    /// "My groups" view.
+    ///
+    /// <para><b>Fails closed, unlike <see cref="GetInboxAsync"/>.</b> Scopes are usually
+    /// permissions, so a row whose scope cannot be established is left out, and a resolver or
+    /// directory failure throws rather than degrading. An inbox under raw keys is visibly
+    /// wrong; a workload that drops its filter is invisibly wrong.</para>
+    /// </summary>
+    Task<WorkloadView> GetWorkloadAsync(string actorId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -113,3 +126,35 @@ public sealed record InboxItem(
     DateTime? DueDate,
     DateTime? OverdueFiredAt,
     string? BranchLabel = null);
+
+/// <summary>
+/// The workload: the scopes the actor can see, in the host's order, and the open tasks in
+/// them. A scope with no rows is still listed, so "nothing to do" reads differently from
+/// "missing".
+/// </summary>
+public sealed record WorkloadView(IReadOnlyList<ScopeOption> Scopes, IReadOnlyList<WorkloadItem> Items);
+
+/// <summary>
+/// One row of the workload. The same reading of a task as <see cref="InboxItem"/>, plus which
+/// scope its subject is in and who holds it. A separate record because the two views answer
+/// different questions, and this record is a seam a host may construct positionally.
+/// </summary>
+/// <param name="AssigneeName">The holder's display name, or their raw actor id if the
+/// directory cannot name them. Null when unclaimed.</param>
+public sealed record WorkloadItem(
+    int TaskId,
+    string TaskLabel,
+    string WorkflowName,
+    string SubjectLabel,
+    string? SubjectSubtitle,
+    string SubjectUrl,
+    string ScopeKey,
+    string? AssignedToActorId,
+    string? AssigneeName,
+    string? BranchKey,
+    string? BranchLabel,
+    bool IsUnclaimed,
+    bool IsBlocked,
+    DateTime Created,
+    DateTime? DueDate,
+    DateTime? OverdueFiredAt);

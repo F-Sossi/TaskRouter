@@ -96,6 +96,9 @@ public class InboxLinkTests
         public Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsAsync(
             string actorId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<InboxOrgUnit>>([]);
+
+        public Task<WorkloadView> GetWorkloadAsync(string actorId, CancellationToken ct = default) =>
+            Task.FromResult(new WorkloadView([], []));
     }
 
     /// <summary>Static rendering never reaches the browser, so nothing here is called for
