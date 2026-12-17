@@ -36,11 +36,41 @@ public sealed class EfWorkflowInboxClient(
     IWorkflowSubjectResolver subjects,
     ILogger<EfWorkflowInboxClient> logger) : IWorkflowInboxClient
 {
+    // One scoped instance serves every inbox component on a Blazor Server circuit, all over
+    // one DbContext, and a DbContext permits one operation at a time. Two components loading
+    // together (the inbox and the workload view, say) would otherwise throw "a second
+    // operation was started on this context instance". Calls queue here instead.
+    //
+    // This does not protect against other services using the same DbContext concurrently;
+    // that is the host's concern, and the standard fix is a DbContext per operation.
+    //
+    // Deliberately not disposed: the class is not IDisposable, and a SemaphoreSlim holds no
+    // unmanaged resource unless AvailableWaitHandle is used, which it never is here.
+    //
+    // Only the public methods take the lock, and the Core methods and helpers they call never
+    // call a public method, so it is never entered twice.
+    private readonly SemaphoreSlim _serial = new(1, 1);
+
     /// <summary>
     /// The org units an inbox may be pointed at, flagged with the actor's own.
     /// </summary>
     public async Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsAsync(
         string actorId, CancellationToken ct = default)
+    {
+        await _serial.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            return await GetOrgUnitsCoreAsync(actorId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _serial.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<InboxOrgUnit>> GetOrgUnitsCoreAsync(
+        string actorId, CancellationToken ct)
     {
         var mine = await actors.GetOrgUnitsForAsync(actorId, ct).ConfigureAwait(false);
         var all = await actors.GetBranchOptionsAsync(ct).ConfigureAwait(false);
@@ -56,6 +86,21 @@ public sealed class EfWorkflowInboxClient(
 
     public async Task<IReadOnlyList<InboxItem>> GetInboxAsync(
         string actorId, IReadOnlyList<string>? orgUnits = null, CancellationToken ct = default)
+    {
+        await _serial.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            return await GetInboxCoreAsync(actorId, orgUnits, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _serial.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<InboxItem>> GetInboxCoreAsync(
+        string actorId, IReadOnlyList<string>? orgUnits, CancellationToken ct)
     {
         // Nothing asked for means the actor's own -- every unit they cover, not just one.
         // The first real host has a many-to-many person/section table and treats one person
@@ -144,6 +189,21 @@ public sealed class EfWorkflowInboxClient(
     public async Task<WorkloadView> GetWorkloadAsync(string actorId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actorId);
+
+        await _serial.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            return await GetWorkloadCoreAsync(actorId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _serial.Release();
+        }
+    }
+
+    private async Task<WorkloadView> GetWorkloadCoreAsync(string actorId, CancellationToken ct)
+    {
 
         // Not wrapped: a directory that cannot say what the viewer may see must not be read as
         // "nothing", and must never be read as "everything".

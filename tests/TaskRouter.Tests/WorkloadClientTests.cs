@@ -145,6 +145,30 @@ public class WorkloadClientTests
         return task;
     }
 
+    [TestMethod]
+    public async Task Concurrent_calls_on_one_client_share_the_context_without_overlapping()
+    {
+        // One scoped client serves every inbox component on a circuit, all over one DbContext.
+        await StartAsync("1", "user-a");
+        await StartAsync("2", "user-a");
+
+        var client = Client(
+            new ScopedDirectory([Alpha]),
+            new MappedSubjects(new() { ["1"] = "G1", ["2"] = "G1" }));
+
+        var calls = new List<Task>();
+
+        for (var i = 0; i < 5; i++)
+        {
+            calls.Add(client.GetInboxAsync("user-a"));
+            calls.Add(client.GetWorkloadAsync(Viewer));
+        }
+
+        await Task.WhenAll(calls);
+
+        Assert.IsTrue(calls.All(c => c.IsCompletedSuccessfully));
+    }
+
     private static readonly ScopeOption Alpha = new("G1", "Alpha");
     private static readonly ScopeOption Beta = new("G2", "Beta");
 
