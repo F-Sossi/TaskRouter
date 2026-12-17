@@ -225,6 +225,45 @@ gate them itself. And a denied actor can distinguish "not authorized" from "not 
 the policy needs the task loaded before it can decide anything about it — refusing to
 distinguish them would mean refusing to say *why* a call failed.
 
+### The workload view
+
+The inbox answers "what is waiting on me". The workload view answers "what is going on in the
+work I share": every open task on a subject in a scope the viewer can see, whoever holds it.
+
+A **scope** is the host's grouping of subjects (a permission group, a department). It is not an
+org unit: an org unit is where a task is routed, while a scope is what a subject belongs to. The
+engine knows neither. The host's directory says which scopes a person may see, and its subject
+resolver says which scope each subject is in.
+
+**It fails closed, where the inbox degrades.** An inbox row under a raw subject key is visibly
+wrong, so the inbox shows it. Here the scope is the filter: without it the choices are showing
+rows the viewer may not be allowed to see, or showing none and implying there is no work. So a
+resolver or directory failure is an error, and a subject with no scope is left out.
+
+**Take it is its own operation.** Claiming first went through reassignment, and the browser check
+showed why that was wrong: hosts restrict `ReassignTask` to managers, so ordinary employees, the
+people the button is for, were refused. The policy cannot tell a self-claim from handing work to
+someone else, because the authorization context does not carry the target. So Take it uses
+`ClaimTask`, which a host can allow to anyone in the section while keeping reassignment for
+managers. Reassign in the same view is still governed by `ReassignTask`.
+
+**Exactly one of two concurrent claims wins.** The run lock serializes them, so the second sees
+the first's claim and is refused as already claimed. The conditional write, which sets the
+assignee only while the task is still unclaimed and open, is a backstop for a context that loaded
+the task before the other committed.
+
+**Calls on the inbox client queue.** On Blazor Server one scoped client serves every inbox
+component on the circuit, over one DbContext, and a DbContext refuses a second concurrent
+operation. The inbox and the workload view load together, so `EfWorkflowInboxClient` takes a
+per-instance semaphore and its calls run one after another. That does not protect against other
+services sharing the same context; that is the host's concern, and the usual fix is a DbContext
+per operation.
+
+**Scale.** The client reads every open task and filters after resolving subjects. That suits
+hundreds to low thousands of open tasks. If that ever stops being true, store the scope key on
+the run at start, index it, and filter in SQL. The seams do not change, but the stored value then
+has to be kept in step when a subject moves scope, which is why it is not done now.
+
 ### Triggers have dispatch modes and an outbox
 
 A trigger runs either **in transaction** with the state change, or **after commit**. The

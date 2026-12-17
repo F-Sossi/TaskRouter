@@ -76,6 +76,18 @@ therefore belong to the consumer:
 Upgrading to `0.1.0-preview.16` needs a migration and changes some routing behaviour; read
 [the upgrade notes](docs/consistency-upgrade.md) before deploying it.
 
+`0.1.0-preview.17` adds the group workload view (`WorkflowWorkload`) and a `ClaimTask` operation.
+It needs no migration. To use the view, a host implements `IWorkflowActorResolver.GetScopesForAsync`
+and sets `SubjectDescriptor.ScopeKey`; both default to "no scope", so the view stays empty until
+the host does. "Take it" calls `IWorkflowRunnerClient.ClaimAsync`
+(`POST /workflow/runner/tasks/{taskId}/claim`), which is authorized as `ClaimTask`, not
+`ReassignTask`. A host whose authorization policy denies operations it does not know must add a
+rule for `ClaimTask`, or claiming is refused. A host that implements `IWorkflowInboxClient` itself
+must add `GetWorkloadAsync`, and one that implements `IWorkflowEngine` or `IWorkflowRunnerClient`
+gains members: `ClaimAsync` has a default that refuses, but `GetOpenTasksAsync` and
+`ClaimTaskAsync` do not. The `SubjectDescriptor` constructor gained a parameter, so preview
+releases need a recompile against the new packages.
+
 ```bash
 dotnet ef migrations add <Name> \
   --project samples/DemoDocuments.Server --context DemoDbContext --output-dir Data/Migrations
