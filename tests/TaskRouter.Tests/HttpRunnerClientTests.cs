@@ -153,9 +153,14 @@ public class HttpRunnerClientTests
         Assert.AreEqual(_actor, task.AssignedToActorId, "The claim reported success but the task did not move.");
         Assert.AreEqual("C100", task.AssignedBranchKey);
 
-        var again = await _client.ClaimAsync(_taskId, _actor);
+        // Somebody else, signed in as themselves: the server takes the claimant from the
+        // principal, so the header is what has to change, not the argument.
+        _host.Client.DefaultRequestHeaders.Remove(EndpointTestHost.ActorHeader);
+        _host.Client.DefaultRequestHeaders.Add(EndpointTestHost.ActorHeader, "user-latecomer");
+
+        var again = await _client.ClaimAsync(_taskId, "user-latecomer");
         Assert.IsFalse(again.Success, "A held task cannot be claimed, over the wire as in process.");
-        Assert.IsNotNull(again.Error);
+        StringAssert.Contains(again.Error, "already claimed");
     }
 
     [TestMethod]

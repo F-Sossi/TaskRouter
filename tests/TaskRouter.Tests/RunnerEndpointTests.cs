@@ -199,6 +199,9 @@ public class RunnerEndpointTests
             .SetProperty(t => t.AssignedToActorId, (string?)null)
             .SetProperty(t => t.AssignedBranchKey, "C100"));
 
+        // The route ignores this today because it binds no body. The test is here for the
+        // day somebody adds a body parameter -- a note, say -- and binds an actor from it
+        // as well: the claim must still go to the principal.
         var request = _host.Request(HttpMethod.Post, $"/workflow/runner/tasks/{taskId}/claim", "user-claimer");
         request.Content = JsonContent.Create(new { actorId = "user-mallory" });
 

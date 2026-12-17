@@ -245,8 +245,14 @@ public sealed partial class WorkflowEngine
             }
 
             // The tracked entity still says unclaimed. Triggers fired below are handed it,
-            // and one told "this task was assigned" must see who it went to.
-            await db.WorkflowTasks.Entry(task).ReloadAsync(token).ConfigureAwait(false);
+            // and one told "this task was assigned" must see who it went to. Assigned rather
+            // than reloaded: a plain property change is what the tracking checkpoint sees,
+            // so a failure after this point (the save, a trigger, the commit) puts the
+            // tracked task back to unclaimed along with the row. The UPDATE SaveChanges
+            // sends for it writes the values already there.
+            task.AssignedToActorId = actorId;
+            task.ModifierId = actorId;
+            task.Modified = now;
 
             Log(task.Id, "Claimed",
                 $"Claimed by '{actorId}' / branch '{task.AssignedBranchKey}'.", actorId, now);

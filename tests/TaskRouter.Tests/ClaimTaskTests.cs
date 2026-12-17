@@ -111,6 +111,48 @@ public class ClaimTaskTests
         Assert.AreEqual(Branch, fired[0].Task.AssignedBranchKey);
     }
 
+    /// <summary>
+    /// A claim that fails after its write must leave the caller's context as it found it.
+    /// Hosts keep a context for a whole Blazor circuit, so a tracked task still reading as
+    /// claimed after the rollback would refuse every retry with "already yours" on a row
+    /// that is in fact unclaimed.
+    /// </summary>
+    [TestMethod]
+    public async Task A_claim_rolled_back_after_its_write_leaves_the_tracked_task_unclaimed()
+    {
+        var task = await UnclaimedTaskAsync();
+        _host.Db.WorkflowTriggerDefinitions.Add(new TriggerDefinition
+        {
+            TaskDefinitionId = task.TaskDefinitionId,
+            TriggerKey = ClaimProbeTrigger.TriggerKey,
+            Event = WorkflowEventKind.TaskAssigned,
+            Configuration = "{}",
+            DispatchMode = TriggerDispatchMode.InTransaction,
+            FailurePolicy = TriggerFailurePolicy.FailOperation,
+            CreatorId = "system",
+            ModifierId = "system"
+        });
+        await _host.Db.SaveChangesAsync();
+        _host.Db.ChangeTracker.Clear();
+
+        // Tracked by the same context the engine uses, as a long-lived host's would be.
+        var tracked = await _host.Db.WorkflowTasks.SingleAsync(t => t.Id == task.Id);
+
+        _probe.Fail = true;
+        var failed = await _host.Engine.ClaimTaskAsync(task.Id, "user-claimer");
+
+        Assert.IsTrue(failed.IsError, "The in-transaction trigger throws, so the claim must fail.");
+        Assert.IsNull((await ReadAsync(task.Id)).AssignedToActorId, "The row must have rolled back.");
+        Assert.IsNull(tracked.AssignedToActorId,
+            "The row rolled back but the tracked task still reads as claimed.");
+
+        _probe.Fail = false;
+        var retried = await _host.Engine.ClaimTaskAsync(task.Id, "user-claimer");
+
+        Assert.IsTrue(retried.IsOk, retried.IsOk ? null : retried.UnwrapError().Message);
+        Assert.AreEqual("user-claimer", (await ReadAsync(task.Id)).AssignedToActorId);
+    }
+
     [TestMethod]
     public async Task Claiming_a_task_somebody_holds_fails()
     {
@@ -174,9 +216,21 @@ public class ClaimTaskTests
                 Task.Run(() => alice.ClaimTaskAsync(task.Id, "user-alice")),
                 Task.Run(() => bob.ClaimTaskAsync(task.Id, "user-bob")));
 
+            // What serializes the two claims here is the run lock LoadTaskAsync takes: the
+            // loser waits, then reads the task as claimed. The conditional WHERE in
+            // ClaimTaskAsync is a backstop for a path without that lock, and was proven by
+            // hand -- with the lock removed this test fails on a plain tracked update and
+            // passes on the conditional write.
             Assert.AreEqual(1, results.Count(r => r.IsOk),
                 $"Attempt {attempt}: " + string.Join("; ",
                     results.Select(r => r.IsOk ? "ok" : r.UnwrapError().Message)));
+
+            // Losing must mean "somebody got there first", not a timeout or a deadlock that
+            // happens to leave one success standing.
+            foreach (var loser in results.Where(r => r.IsError))
+            {
+                StringAssert.Contains(loser.UnwrapError().Message, "already claimed");
+            }
 
             var winner = results[0].IsOk ? "user-alice" : "user-bob";
             Assert.AreEqual(winner, (await ReadAsync(task.Id)).AssignedToActorId);
@@ -228,6 +282,9 @@ public class ClaimTaskTests
     private sealed class ClaimProbe
     {
         public ConcurrentQueue<WorkflowTriggerContext> Contexts { get; } = new();
+
+        /// <summary>Makes the trigger throw, to fail an operation after its write.</summary>
+        public bool Fail { get; set; }
     }
 
     private sealed class ClaimProbeTrigger(ClaimProbe probe) : IWorkflowTrigger
@@ -244,6 +301,11 @@ public class ClaimTaskTests
 
         public Task ExecuteAsync(WorkflowTriggerContext context, CancellationToken ct = default)
         {
+            if (probe.Fail)
+            {
+                throw new InvalidOperationException("Deliberate trigger failure");
+            }
+
             probe.Contexts.Enqueue(context);
             return Task.CompletedTask;
         }

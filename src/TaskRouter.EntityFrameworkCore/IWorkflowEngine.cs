@@ -117,7 +117,9 @@ public interface IWorkflowEngine
     /// <para><b>Two claims at once have one winner.</b> A group workload shows the same
     /// unclaimed task to everyone in the group, so two people clicking together is the
     /// ordinary case. The write only lands while the row is still open and unclaimed, and
-    /// the loser is told it was already claimed.</para>
+    /// the loser is told it was already claimed. The host's policy is asked first, though,
+    /// so a loser it would not have allowed anyway is refused with the policy's own
+    /// message instead.</para>
     /// </summary>
     Task<Result<Unit>> ClaimTaskAsync(
         int taskId,
