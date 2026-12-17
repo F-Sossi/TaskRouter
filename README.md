@@ -92,7 +92,11 @@ gains members: `ClaimAsync` has a default that refuses, but `GetOpenTasksAsync` 
 deconstructs into four parts, so preview releases need a recompile against the new packages.
 `WorkflowInbox` no longer implements `IDisposable`; a host calling `Dispose()` on it must stop.
 `EfWorkflowInboxClient` runs its calls one at a time, so that inbox components sharing a Blazor
-Server circuit's DbContext do not collide.
+Server circuit's DbContext do not collide. Every Microsoft and ASP.NET package reference moves from
+10.0.10 to **10.0.16**, the first version fixing an ASP.NET Core denial-of-service advisory
+(GHSA-rqwp-67g9-2w53) that reached `TaskRouter.Blazor` through `Microsoft.Extensions.Validation`.
+That raises the floor for consumers: a host on older 10.0.x packages must move them to 10.0.16,
+and is only actually fixed once its runtime is 10.0.16 or later too.
 
 ```bash
 dotnet ef migrations add <Name> \

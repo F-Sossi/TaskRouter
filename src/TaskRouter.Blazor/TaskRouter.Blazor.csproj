@@ -20,13 +20,19 @@
 
   <ItemGroup>
     <!--
-      Kept level with every other TaskRouter package at 10.0.10 rather than tracking the
-      newest patch. A PackageReference version is a floor, and a library that floors higher
-      than it needs to forces every consumer up with it: 10.0.11 dragged
+      Kept level with every other TaskRouter package, at one version for all of them, rather
+      than tracking the newest patch. A PackageReference version is a floor, and a library
+      that floors higher than it needs to forces every consumer up with it: 10.0.11 dragged
       Microsoft.Extensions.Configuration.Abstractions above what the first host was on, and
-      failed its restore outright.
+      failed its restore outright. So the floor moves only for a reason, and all together.
+
+      Moved from 10.0.10 to 10.0.16 in 0.1.0-preview.17 for a security advisory
+      (GHSA-rqwp-67g9-2w53, an ASP.NET Core denial of service fixed in 10.0.16), which reached
+      this package through Microsoft.AspNetCore.Components.Forms ->
+      Microsoft.Extensions.Validation. A host is only fixed once its own runtime is 10.0.16 or
+      later; the floor makes sure the packages agree with it.
     -->
-    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
     <PackageReference Include="MudBlazor" Version="9.7.0" />
   </ItemGroup>
 

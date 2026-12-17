@@ -96,7 +96,10 @@ Breaking points, from the README note: a policy that denies unknown operations r
 and one that allows them lets anyone claim any unclaimed task, so add a `ClaimTask` rule;
 `IWorkflowInboxClient` gains `GetWorkloadAsync`; `IWorkflowEngine` gains `GetOpenTasksAsync` and
 `ClaimTaskAsync`; `SubjectDescriptor` gained a parameter (four-part deconstruction);
-`WorkflowInbox` is no longer `IDisposable`. See
+`WorkflowInbox` is no longer `IDisposable`; and every Microsoft/ASP.NET package floor moves from
+10.0.10 to 10.0.16 for an ASP.NET Core security advisory (GHSA-rqwp-67g9-2w53), so hosts move
+with it. The demo's groups were also renamed to neutral names (Project Alpha, Project Beta,
+Facilities). See
 [the spec](docs/superpowers/specs/2026-12-16-group-workload-design.md) and
 [the plan](docs/superpowers/plans/2026-12-16-group-workload.md).
 
