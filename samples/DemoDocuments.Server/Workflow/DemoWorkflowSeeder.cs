@@ -41,6 +41,12 @@ public static class DemoWorkflowSeeder
     {
         ArgumentNullException.ThrowIfNull(db);
 
+        // Org and groups first, each behind its own guard, so a database seeded before
+        // memberships existed still gets them; the early return below skips only the
+        // workflow definition.
+        await SeedOrgAsync(db, ct).ConfigureAwait(false);
+        await SeedGroupsAsync(db, ct).ConfigureAwait(false);
+
         var existing = await db.WorkflowDefinitions
             .FirstOrDefaultAsync(w => w.Name == ChangeRequestWorkflowName, ct).ConfigureAwait(false);
 
@@ -48,9 +54,6 @@ public static class DemoWorkflowSeeder
         {
             return existing.Id;
         }
-
-        await SeedOrgAsync(db, ct).ConfigureAwait(false);
-        await SeedGroupsAsync(db, ct).ConfigureAwait(false);
 
         const string actor = "system";
         var now = DateTime.UtcNow;
@@ -488,7 +491,7 @@ public static class DemoWorkflowSeeder
 
     /// <summary>
     /// Groups and who is in them, for the workload view. Separate from SeedOrgAsync, and
-    /// idempotent on its own, so a database seeded before memberships existed gets them too.
+    /// guarded on its own (it does nothing once any membership exists), so a database seeded before memberships existed gets them too.
     ///
     /// Shapes the view needs to exercise: one person in two groups, a group with members but
     /// no documents (it must still be listed as "0 open"), and one person in none.
@@ -513,6 +516,7 @@ public static class DemoWorkflowSeeder
         var id = await db.Groups.ToDictionaryAsync(g => g.Name, g => g.Id, ct).ConfigureAwait(false);
         int cvn = id["CVN-74 Availability"], ddg = id["DDG-51 Overhaul"], shore = id["Shore Facilities"];
 
+        // user-unassigned: deliberately in no group.
         db.PersonGroups.AddRange(
             new PersonGroup { ActorId = "user-originator", GroupId = cvn },
             new PersonGroup { ActorId = "user-originator", GroupId = ddg },
@@ -526,7 +530,6 @@ public static class DemoWorkflowSeeder
             new PersonGroup { ActorId = "user-worker-c200", GroupId = ddg },
             new PersonGroup { ActorId = "user-lead-c300", GroupId = ddg },
             new PersonGroup { ActorId = "user-worker-c300", GroupId = shore });
-            // user-unassigned: deliberately in no group.
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }

@@ -206,8 +206,8 @@ app.MapPost("/api/documents/change-requests", async (
         IsReplyRequired = request.IsReplyRequired,
         Urgency = request.Urgency ?? LarUrgency.Routine,
         CreatorId = request.ActorId,
-        // The first group when none is named, so a document created through the demo always
-        // appears in somebody's workload. A real host makes the user choose.
+        // The first group when none is named, so a document created through the demo lands
+        // in a group with members. A real host makes the user choose.
         GroupId = request.GroupId
                   ?? await db.Groups.OrderBy(g => g.Id).Select(g => (int?)g.Id).FirstOrDefaultAsync(),
     };

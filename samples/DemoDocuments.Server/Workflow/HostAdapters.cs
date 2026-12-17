@@ -136,6 +136,7 @@ public class DemoDirectory(DemoDbContext db) : IWorkflowActorResolver
             .Where(pg => pg.ActorId == actorId)
             .Join(db.Groups, pg => pg.GroupId, g => g.Id, (pg, g) => new { g.Id, g.Name })
             .OrderBy(g => g.Name)
+            .ThenBy(g => g.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
