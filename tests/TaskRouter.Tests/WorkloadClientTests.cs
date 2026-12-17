@@ -36,7 +36,8 @@ public class WorkloadClientTests
     private sealed class ScopedDirectory(IReadOnlyList<ScopeOption> scopes) : IWorkflowActorResolver
     {
         public bool ThrowOnScopes { get; init; }
-        public bool ThrowOnActors { get; init; }
+        /// <summary>Thrown from GetActorsAsync when set.</summary>
+        public Exception? ActorsFailure { get; init; }
         public bool ThrowOnLookup { get; init; }
 
         /// <summary>What the actor list returns.</summary>
@@ -57,9 +58,24 @@ public class WorkloadClientTests
                     LookupNames.TryGetValue(actorId, out var n) ? n
                     : ListedNames.TryGetValue(actorId, out var l) ? l : null);
 
-        public Task<IReadOnlyList<ActorOption>> GetActorsAsync(CancellationToken ct = default) =>
-            ThrowOnActors
-                ? throw new InvalidOperationException("Directory down.")
+        /// <summary>When set, GetActorsAsync cancels it and then throws, so the caller's token
+        /// becomes cancelled only at that call and every earlier call runs normally.</summary>
+        public CancellationTokenSource? CancelOnActors { get; init; }
+
+        public Task<IReadOnlyList<ActorOption>> GetActorsAsync(CancellationToken ct = default)
+        {
+            if (CancelOnActors is { } cts)
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            }
+
+            return GetActorsCore();
+        }
+
+        private Task<IReadOnlyList<ActorOption>> GetActorsCore() =>
+            ActorsFailure is { } failure
+                ? throw failure
                 : Task.FromResult<IReadOnlyList<ActorOption>>(
                     [.. ListedNames.Select(kv => new ActorOption(kv.Key, kv.Value))]);
 
@@ -116,10 +132,11 @@ public class WorkloadClientTests
     private EfWorkflowInboxClient Client(IWorkflowActorResolver directory, IWorkflowSubjectResolver subjects) =>
         new(_host.Engine, directory, subjects, NullLogger<EfWorkflowInboxClient>.Instance);
 
-    private async Task<WorkflowTask> StartAsync(string subjectId, string? holder, string? branchKey = null)
+    private async Task<WorkflowTask> StartAsync(
+        string subjectId, string? holder, string? branchKey = null, string subjectType = "ChangeRequest")
     {
         var run = (await _host.Engine.StartRunAsync(
-            new WorkflowSubject("ChangeRequest", subjectId), _definitionId, "user-originator")).Unwrap();
+            new WorkflowSubject(subjectType, subjectId), _definitionId, "user-originator")).Unwrap();
         var task = await _host.Db.WorkflowTasks.SingleAsync(t => t.Id == run.Tasks.Single().Id);
 
         task.AssignedToActorId = holder;
@@ -253,11 +270,7 @@ public class WorkloadClientTests
         var task = await StartAsync("1", "user-departed");
 
         var view = await Client(
-            new ScopedDirectory([Alpha])
-            {
-                ThrowOnActors = true,
-                ListedNames = new() { ["user-departed"] = "Dana Departed" },
-            },
+            new ScopedDirectory([Alpha]),
             new MappedSubjects(new() { ["1"] = "G1" }))
             .GetWorkloadAsync(Viewer);
 
@@ -282,13 +295,16 @@ public class WorkloadClientTests
     public async Task A_failing_single_lookup_degrades_to_the_raw_id()
     {
         var task = await StartAsync("1", "user-departed");
+        var listed = await StartAsync("2", "user-a");
 
         var view = await Client(
             new ScopedDirectory([Alpha]) { ThrowOnLookup = true },
-            new MappedSubjects(new() { ["1"] = "G1" }))
+            new MappedSubjects(new() { ["1"] = "G1", ["2"] = "G1" }))
             .GetWorkloadAsync(Viewer);
 
         Assert.AreEqual("user-departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName);
+        Assert.AreEqual("Avery A", view.Items.Single(i => i.TaskId == listed.Id).AssigneeName,
+            "Names fetched before the failure survive it.");
     }
 
     [TestMethod]
@@ -307,20 +323,51 @@ public class WorkloadClientTests
     [TestMethod]
     public async Task A_subject_of_another_type_with_the_same_id_is_not_matched()
     {
-        await StartAsync("1", "user-a");
+        var change = await StartAsync("1", "user-a");
+        var other = await StartAsync("1", "user-a", subjectType: "Other");
 
-        // The engine only asks about real subjects, so this proves the lookup uses the full
-        // subject: the "Other" entry is in the viewer's scope, the real subject is in none.
+        // Same id, different type, different scope: an id-only lookup would put both in one.
         var view = await Client(
             new ScopedDirectory([Alpha]),
             MappedSubjects.Full(new()
             {
+                [Cr("1")] = "G9",
                 [new WorkflowSubject("Other", "1")] = "G1",
-                [Cr("1")] = null,
             }))
             .GetWorkloadAsync(Viewer);
 
-        Assert.IsEmpty(view.Items);
+        CollectionAssert.AreEqual(new[] { other.Id }, view.Items.Select(i => i.TaskId).ToList());
+        CollectionAssert.DoesNotContain(view.Items.Select(i => i.TaskId).ToList(), change.Id);
+    }
+
+    [TestMethod]
+    public async Task A_timeout_reported_as_cancellation_while_not_cancelled_degrades_to_the_raw_id()
+    {
+        var task = await StartAsync("1", "user-departed");
+
+        // HttpClient reports a timeout as TaskCanceledException though nobody cancelled.
+        var view = await Client(
+            new ScopedDirectory([Alpha]) { ActorsFailure = new TaskCanceledException() },
+            new MappedSubjects(new() { ["1"] = "G1" }))
+            .GetWorkloadAsync(Viewer);
+
+        Assert.AreEqual("user-departed", view.Items.Single(i => i.TaskId == task.Id).AssigneeName);
+    }
+
+    [TestMethod]
+    public async Task Cancellation_of_the_callers_token_propagates()
+    {
+        await StartAsync("1", "user-departed");
+
+        // The token is cancelled only inside GetActorsAsync, so the scope lookup, the engine
+        // read and the resolver all run normally and the filter is what is under test.
+        using var cts = new CancellationTokenSource();
+
+        var client = Client(
+            new ScopedDirectory([Alpha]) { CancelOnActors = cts },
+            new MappedSubjects(new() { ["1"] = "G1" }));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetWorkloadAsync(Viewer, cts.Token));
     }
 
     [TestMethod]

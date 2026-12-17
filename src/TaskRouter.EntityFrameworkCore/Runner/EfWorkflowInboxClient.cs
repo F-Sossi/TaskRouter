@@ -239,7 +239,7 @@ public sealed class EfWorkflowInboxClient(
                 labels[option.Key] = option.DisplayName;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "The directory failed; org units will show raw keys.");
         }
@@ -277,7 +277,7 @@ public sealed class EfWorkflowInboxClient(
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "The directory failed; workload holders will show raw ids.");
         }
