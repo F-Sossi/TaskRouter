@@ -152,4 +152,36 @@ public class DirectorySeamTests
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => directory.GetActorsAsync());
     }
+
+    /// <summary>A directory written before scopes existed: it overrides nothing new.</summary>
+    private sealed class PreScopeDirectory : IWorkflowActorResolver
+    {
+        public Task<string?> GetDisplayNameAsync(string actorId, CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<ActorOption>> GetActorsAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ActorOption>>([]);
+        public Task<IReadOnlyList<BranchOption>> GetBranchOptionsAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<BranchOption>>([]);
+        public Task<IReadOnlyList<string>> GetOrgUnitsForAsync(string actorId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<WorkflowAssignment> GetAssignmentForAsync(string? actorId, CancellationToken ct = default) =>
+            Task.FromResult(WorkflowAssignment.Unassigned);
+    }
+
+    [TestMethod]
+    public async Task A_directory_that_predates_scopes_reports_none()
+    {
+        IWorkflowActorResolver directory = new PreScopeDirectory();
+
+        Assert.IsEmpty(await directory.GetScopesForAsync("anyone"),
+            "No scopes is the safe default: the workload view then shows nothing, not everything.");
+    }
+
+    [TestMethod]
+    public void A_subject_descriptor_built_positionally_has_no_scope()
+    {
+        var descriptor = new SubjectDescriptor("CR-1", "Title", "documents/1");
+
+        Assert.IsNull(descriptor.ScopeKey);
+    }
 }
