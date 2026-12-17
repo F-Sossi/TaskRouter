@@ -1006,7 +1006,8 @@
     private async Task CancelSubWorkflow(SubWorkflowInstanceView instance)
     {
         var reason = await PromptAsync(
-            "Cancel sub-workflow", $"Why is '{instance.Name}' being abandoned?");
+            "Cancel sub-workflow", $"Why is '{instance.Name}' being abandoned?",
+            dismissText: "Back", confirmText: "Cancel sub-workflow");
 
         if (reason is not null)
         {
@@ -1040,7 +1041,9 @@
 
     private async Task Cancel(RunTaskView task)
     {
-        var note = await PromptAsync("Cancel task", $"Why is '{task.Label}' being cancelled?");
+        var note = await PromptAsync(
+            "Cancel task", $"Why is '{task.Label}' being cancelled?",
+            dismissText: "Back", confirmText: "Cancel task");
 
         if (note is not null)
         {
@@ -1116,12 +1119,16 @@
         await Dialogs.ShowAsync<RunnerLogDialog>($"History — {task.Label}", parameters, MediumDialog);
     }
 
-    private async Task<string?> PromptAsync(string title, string prompt, string? initial = null)
+    private async Task<string?> PromptAsync(
+        string title, string prompt, string? initial = null,
+        string dismissText = "Cancel", string confirmText = "OK")
     {
         var parameters = new DialogParameters<RunnerPromptDialog>
         {
             { x => x.Prompt, prompt },
-            { x => x.Value, initial }
+            { x => x.Value, initial },
+            { x => x.DismissText, dismissText },
+            { x => x.ConfirmText, confirmText }
         };
 
         var dialog = await Dialogs.ShowAsync<RunnerPromptDialog>(title, parameters, SmallDialog);
