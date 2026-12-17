@@ -20,8 +20,8 @@ public sealed record BranchOption(string Key, string DisplayName);
 /// for why, and for what happens to one with a leading slash.</para>
 /// </summary>
 /// <param name="ScopeKey">
-/// Which <see cref="ScopeOption"/> the subject is in, or null if it is in none or the host
-/// cannot say. Appended with a default because hosts construct this positionally. A null keeps
+/// The <see cref="ScopeOption.Key"/> of the scope the subject is in, compared ordinally, or
+/// null if it is in none or the host cannot say. Appended with a default because hosts construct this positionally. A null keeps
 /// the subject out of the workload view, which fails closed: nothing says the viewer may see
 /// it.
 /// </param>

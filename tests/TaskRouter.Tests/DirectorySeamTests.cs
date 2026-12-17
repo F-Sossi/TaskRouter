@@ -183,5 +183,6 @@ public class DirectorySeamTests
         var descriptor = new SubjectDescriptor("CR-1", "Title", "documents/1");
 
         Assert.IsNull(descriptor.ScopeKey);
+        Assert.AreEqual("scope-1", (descriptor with { ScopeKey = "scope-1" }).ScopeKey);
     }
 }
