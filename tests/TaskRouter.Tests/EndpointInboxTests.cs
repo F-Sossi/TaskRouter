@@ -128,4 +128,54 @@ public class EndpointInboxTests
             (await response.Content.ReadAsStringAsync()).Contains(taskId.ToString(), StringComparison.Ordinal),
             "a caller must not be able to widen their own inbox");
     }
+
+    [TestMethod]
+    public async Task The_workload_requires_an_actor()
+    {
+        var (host, _) = await StartAsync();
+        await using var _h = host;
+
+        var response = await host.Client.GetAsync("/workflow/inbox/workload");
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task The_workload_is_the_authenticated_actors_and_ignores_a_named_one()
+    {
+        var (host, _) = await StartAsync();
+        await using var _h = host;
+
+        // A document in one of the member's groups, with its own run: the id the seed or
+        // StartAsync happened to hand out is not assumed.
+        var groupId = await host.Db.PersonGroups
+            .Where(pg => pg.ActorId == "user-worker-c200").Select(pg => pg.GroupId).FirstAsync();
+
+        var doc = new DemoDocuments.Server.Domain.ChangeRequest
+        {
+            Title = "Scoped", DocNumber = "CR-1", Originator = "user-originator",
+            CreatorId = "user-originator", GroupId = groupId
+        };
+        host.Db.Documents.Add(doc);
+        await host.Db.SaveChangesAsync();
+
+        var definitionId = await host.Db.WorkflowDefinitions
+            .Where(d => !d.IsSubWorkflow).Select(d => d.Id).FirstAsync();
+
+        var run = (await host.Engine.StartRunAsync(
+            new WorkflowSubject("ChangeRequest", doc.Id.ToString()), definitionId, "user-originator")).Unwrap();
+        var taskId = run.Tasks.Single().Id;
+
+        // A member sees the task, which is held by someone else.
+        var member = await host.Client.SendAsync(
+            host.Request(HttpMethod.Get, "/workflow/inbox/workload", "user-worker-c200"));
+        Assert.AreEqual(HttpStatusCode.OK, member.StatusCode);
+        StringAssert.Contains(await member.Content.ReadAsStringAsync(), $"\"taskId\":{taskId}");
+
+        // A person in no group does not, even when naming a member in the query string.
+        var outsider = await host.Client.SendAsync(
+            host.Request(HttpMethod.Get, "/workflow/inbox/workload?actorId=user-worker-c200", "user-unassigned"));
+        Assert.AreEqual(HttpStatusCode.OK, outsider.StatusCode);
+        Assert.DoesNotContain($"\"taskId\":{taskId}", await outsider.Content.ReadAsStringAsync());
+    }
 }

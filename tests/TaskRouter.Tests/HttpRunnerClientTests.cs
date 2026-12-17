@@ -237,6 +237,46 @@ public class HttpRunnerClientTests
     }
 
     [TestMethod]
+    public async Task The_workload_round_trips_over_HTTP()
+    {
+        var inbox = new HttpWorkflowInboxClient(_host.Client);
+
+        // _actor holds a task of its own; put a new document in one of _actor's groups.
+        var groupId = await _host.Db.Groups.OrderBy(g => g.Id).Select(g => g.Id).FirstAsync();
+        if (!await _host.Db.PersonGroups.AnyAsync(pg => pg.ActorId == _actor && pg.GroupId == groupId))
+        {
+            _host.Db.PersonGroups.Add(new PersonGroup { ActorId = _actor, GroupId = groupId });
+        }
+
+        var doc = new ChangeRequest
+        {
+            Title = "Wire", DocNumber = "CR-500", Originator = "user-a", CreatorId = "user-a", GroupId = groupId
+        };
+        _host.Db.Documents.Add(doc);
+        await _host.Db.SaveChangesAsync();
+
+        var run = (await _host.Engine.StartRunAsync(
+            new WorkflowSubject("ChangeRequest", doc.Id.ToString()),
+            await _host.Db.WorkflowDefinitions.Where(d => !d.IsSubWorkflow).Select(d => d.Id).FirstAsync(),
+            "user-a")).Unwrap();
+
+        var view = await inbox.GetWorkloadAsync(_actor);
+
+        Assert.IsTrue(view.Scopes.Any(s => s.Key == groupId.ToString()));
+        var row = view.Items.Single(i => i.TaskId == run.Tasks.Single().Id);
+        Assert.AreEqual("CR-500", row.SubjectLabel);
+        Assert.AreEqual(groupId.ToString(), row.ScopeKey);
+    }
+
+    [TestMethod]
+    public async Task A_failed_workload_request_throws_rather_than_reading_as_empty()
+    {
+        var wrong = new HttpWorkflowInboxClient(_host.Client, prefix: "/no-such-prefix");
+
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => wrong.GetWorkloadAsync(_actor));
+    }
+
+    [TestMethod]
     public void Registration_resolves_both_clients()
     {
         var services = new ServiceCollection();
